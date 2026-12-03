@@ -2,6 +2,11 @@
 
 # 🏥 HHMS — Homeopathic Hospital Management System
 
+<!-- visual:start -->
+<p align="center">
+  <img src="assets/readme/card.svg" alt="HMS — HHMS — a LAN-based hospital management system purpose-built for homeopathic hospitals and clinics, with a server-owned database and no cloud lock-in." width="100%">
+</p>
+<!-- visual:end -->
 
 ![Screenshot](docs/shot.png)
 **A LAN-based hospital management system purpose-built for homeopathic hospitals and clinics.**
