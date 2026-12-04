@@ -73,8 +73,11 @@ PSQ3_FAMILIES: tuple[Psq3Family, ...] = (
         indicators=("medication errors", "adverse drug events", "look-alike sound-alike incidents"),
         data_held=False,
         missing_data=(
-            "An incident register. The pharmacovigilance table records adverse events "
-            "to products, which is one indicator in this family, not the family."
+            "Indicator definitions for medication errors and look-alike sound-alike "
+            "incidents. The pharmacovigilance table records adverse events to products "
+            "and the incident register (PSQ.1) records the rest, but neither is yet "
+            "declared as an indicator of its own, so this family still reports one of "
+            "its three indicators."
         ),
         served_by=("adverse_events_reported",),
     ),
@@ -83,7 +86,13 @@ PSQ3_FAMILIES: tuple[Psq3Family, ...] = (
         name="Patient safety incidents",
         indicators=("patient falls", "pressure ulcers", "sentinel events", "wrong-patient events"),
         data_held=False,
-        missing_data="A general incident register with severity, review and closure.",
+        missing_data=(
+            "The register now exists (PSQ.1, `app/models/incident.py`): falls, pressure "
+            "ulcers, sentinel events and wrong-patient events are each recorded with a "
+            "severity and closed after review. What is missing is the denominator and "
+            "the indicator declarations - admissions, patient-days and device-days - so "
+            "the family still reports nothing rather than a rate nobody can divide."
+        ),
     ),
     Psq3Family(
         code="infection",

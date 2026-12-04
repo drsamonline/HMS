@@ -125,6 +125,10 @@ PERMISSIONS: tuple[PermissionSpec, ...] = (
     _p("settings.write", "settings", "Change settings", "Change hospital and system settings and number sequences."),
     _p("masters.read", "masters", "View masters", "Read departments, services, designations and ICD lookups."),
     _p("masters.write", "masters", "Maintain masters", "Create and edit departments, services, designations and ICD lookups."),
+    # ---------------------------------------------------------- incidents
+    _p("incidents.read", "incidents", "View the incident register", "Read patient-safety incidents, near-misses and their reviews."),
+    _p("incidents.write", "incidents", "Record an incident", "Record an incident or a near-miss as it was seen."),
+    _p("incidents.review", "incidents", "Review and close incidents", "Review an incident, record what was learned and close it. Separated from incidents.write because the person who saw it is not always the person who answers for it."),
     # ------------------------------------------------------------ system
     _p("backup.read", "backup", "View backups", "List and download backups."),
     _p("backup.write", "backup", "Back up and restore", "Create, delete and restore a backup. Restore overwrites live data."),
@@ -171,10 +175,11 @@ ROLE_TEMPLATES: dict[str, tuple[str, ...]] = {
         "reporting.export", "audit.read", "audit.export", "users.read",
         "roles.read", "roles.manage", "settings.read", "health.read",
         "reports.operational", "reports.clinical", "reports.financial",
+        "incidents.read", "incidents.review",
     ),
     "auditor": (
         "audit.read", "audit.export", "reporting.read", "reporting.export",
-        "patients.read", "billing.read", "reports.financial",
+        "patients.read", "billing.read", "reports.financial", "incidents.read",
     ),
     "registration desk": (
         "patients.read", "patients.write", "opd.read", "opd.write", "masters.read",
@@ -184,7 +189,7 @@ ROLE_TEMPLATES: dict[str, tuple[str, ...]] = {
         "patients.read", "opd.read", "clinical.read", "clinical.write",
         "prescriptions.read", "prescriptions.write", "investigations.read",
         "investigations.write", "ipd.read", "reporting.read", "masters.read",
-        "reports.operational", "reports.clinical",
+        "reports.operational", "reports.clinical", "incidents.read", "incidents.write",
     ),
     "pharmacist": (
         "patients.read", "pharmacy.read", "pharmacy.write", "inventory.read",
@@ -200,7 +205,7 @@ ROLE_TEMPLATES: dict[str, tuple[str, ...]] = {
     ),
     "medical records": (
         "patients.read", "mrd.read", "mrd.write", "ipd.read", "reporting.read",
-        "reports.clinical",
+        "reports.clinical", "incidents.read",
     ),
     "store keeper": (
         "inventory.read", "inventory.write", "procurement.read",

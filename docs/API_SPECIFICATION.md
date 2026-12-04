@@ -331,7 +331,30 @@ DELETE /medical-documents/{id}
 
 ---
 
-# 13. Search
+# 13. Incident Register (NABH PSQ.1)
+
+Recording is open to `incidents.write`, reading to `incidents.read`, and review and
+closure to `incidents.review`. The recorder is taken from the bearer token; a body
+that names one is refused. The register is not the pharmacovigilance register
+(`/compliance/adverse-events`) and the two never share rows.
+
+## Incident
+
+GET /incidents?status=&severity=&incident_type=&limit=
+
+POST /incidents
+
+GET /incidents/{id}
+
+POST /incidents/{id}/review
+
+POST /incidents/{id}/close
+
+GET /incidents/register
+
+---
+
+# 14. Search
 
 Collection endpoints may support search functionality where appropriate.
 
