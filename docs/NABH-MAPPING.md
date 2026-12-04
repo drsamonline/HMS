@@ -89,8 +89,8 @@ above and a complete assessment.
 
 1. ~~**PSQ.1 incident reporting**~~ — **closed 2026-12-04.** The register exists:
    `Incident` holds type, severity (including `near_miss`), the moment it happened and
-   the moment it was written down; `POST /api/v1/incidents/{id}/review` refuses an
-   empty review, and `POST /api/v1/incidents/{id}/close` refuses to close anything
+   the moment it was written down; `POST /api/v1/incidents/{incident_id}/review` refuses an
+   empty review, and `POST /api/v1/incidents/{incident_id}/close` refuses to close anything
    that was not reviewed. `GET /api/v1/incidents/register` counts by status, severity
    and type, and counts the incidents open for more than seven days. What remains is
    the PSQ.3 work below, not this row: the four patient-safety indicators are still
