@@ -59,7 +59,7 @@ statement lacked; the specification is unchanged.
 | IMS.4 | Records are not lost | Verified backups, with restore exercised | `backend/app/api/v1/endpoints/maintenance.py`, `docs/CLIENT_BACKUP_WORKSPACE.md` | evidenced |
 | IMS.5 | Numbering is continuous and cannot be edited away | Sequences with prefix, padding and reset policy; a register of what was issued | `backend/app/models/number_sequence.py`, `docs/CLIENT_RECEIPT_NUMBERING_CONTINUITY_AUDIT.md` | evidenced |
 | IMS.6 | The system can show what changed, when, and by whom | Audit review and export endpoints | `GET /api/v1/audit-logs`, `backend/app/api/v1/endpoints/audit_logs.py` | evidenced |
-| PSQ.1 | Incidents are recorded and reviewed | Not implemented | — | absent |
+| PSQ.1 | Incidents are recorded and reviewed | A register of incidents and near-misses, separate from the pharmacovigilance table, with a named review before closure and a report that counts what is overdue. A near-miss is a severity, not an omission; an incident cannot be closed before it is reviewed, and a closed one keeps both the reviewer and the closure note | `backend/app/models/incident.py`, `backend/app/services/incidents.py`, `POST /api/v1/incidents`, `GET /api/v1/incidents/register` | evidenced |
 | PSQ.3 | The hospital measures itself against the mandatory indicators | Thirteen indicators across three complete families, with an honest coverage report naming the five families that cannot yet be served and what each needs | `backend/app/core/indicators.py`, `backend/app/core/psq3.py`, `docs/NABH-PSQ3.md`, `GET /api/v1/indicators/psq3` | partial |
 
 ## 5. Information management — the digital health standards
@@ -87,8 +87,14 @@ statement lacked; the specification is unchanged.
 These are not owned, dated or costed here. They are the gap between the mapping
 above and a complete assessment.
 
-1. **PSQ.1 incident reporting** — a register of incidents and near-misses, separate
-   from adverse drug events, with review and closure.
+1. ~~**PSQ.1 incident reporting**~~ — **closed 2026-12-04.** The register exists:
+   `Incident` holds type, severity (including `near_miss`), the moment it happened and
+   the moment it was written down; `POST /api/v1/incidents/{id}/review` refuses an
+   empty review, and `POST /api/v1/incidents/{id}/close` refuses to close anything
+   that was not reviewed. `GET /api/v1/incidents/register` counts by status, severity
+   and type, and counts the incidents open for more than seven days. What remains is
+   the PSQ.3 work below, not this row: the four patient-safety indicators are still
+   not declared, so the family reports `partial`.
 2. **PSQ.3 organisational KPIs** — the 32 mandatory indicators plus the 18
    department-specific ones. The spine exists (`backend/app/core/indicators.py`):
    thirteen indicators are declared and computed. Coverage is assessed by family in

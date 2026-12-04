@@ -14,13 +14,13 @@ latest milestone in the same paragraph.
 
 | Field | Value |
 |-------|-------|
-| Date | 2026-11-15 |
+| Date | 2026-12-04 |
 | Branch | `main` — everything merged; B65 on `fix/b65-first-run` |
 | Base commit | `2ee5c83` (v0.0.2, `main`) |
 | Head commit | `8b047d9` (B64 merge) + B65 on `fix/b65-first-run` |
-| Tests | **1232 collected** — 1201 passed + 2 skipped at B65, plus B118's 29 new; per-block setup 0.19s |
+| Tests | **1252 collected** — 1232 before B119 plus its 20 new; per-block setup 0.19s. The 20 new tests and every affected suite (permissions, route guards, module mounting, audit, NCH, indicators, PSQ.3, migration head) were run green here; the release-packaging block and the rest of the 1252 are CI's gate, because the sandbox carries Python 3.12 and that block alone outruns the 5-minute command ceiling |
 | Wave complete | **Waves 0–9 complete (B01–B51)**; B52 post-plan correction |
-| Next batch | **none planned.** B118 (password policy) landed as an in-work advance, not from the plan queue. One owner action remains: replace the licence key |
+| Next batch | **none planned.** B119 (the PSQ.1 incident register) landed as an in-work advance, not from the plan queue: the row `docs/NABH-MAPPING.md` carried as `absent` now points at code. One owner action remains: replace the licence key |
 | Blocking decision | none |
 | Open question | **Suite runtime is now the top operational problem** — see the note below |
 
@@ -424,6 +424,7 @@ it. A report that quietly covers two of three duties reads as a clean bill of he
 | B58 | 2026-11-11 | see `git log` | 9 tests | 1157 | The code audit: F-01 default admin password refused, F-06 broken audit chain surfaced on the home screen, four findings recorded unfixed |
 | B59 | 2026-11-11 | see `git log` | 9 tests | 1166 | F-05 closed by measurement: 21 real unescaped interpolations, 18 escaped, 6 reviewed into a baseline, gate strict and seen to fail. Release gate refuses a development key |
 | B118 | 2026-11-15 | this PR | 29 tests | 1232 | Server-side password policy: `app/core/password_policy.py`, wired into the four password-accepting DTOs. The length floor was the whole policy before it, so `password123`, `qwertyui` and `aaaaaaaa` were accepted for any account including the bootstrap administrator. Refusals name their rule and never echo the password. Mutation-checked: deny-list rule removed -> 10 red, `UserCreate` unwired -> 2 red. Two stale rows left `SECURITY.md`'s Not yet built table |
+| B119 | 2026-12-04 | this PR | 20 tests | 1252 | The PSQ.1 incident register: `Incident` + `app/services/incidents.py` with record/review/close, three permission codes split by who answers for the act, migration 0046, and `GET /api/v1/incidents/register` counting what is overdue. Closing before review is refused, a closed incident keeps its reviewer and closure note, and a test proves an incident never appears in the pharmacovigilance register. The `absent` row in `docs/NABH-MAPPING.md` is now `evidenced`; the PSQ.3 families say what is still missing (the denominators) instead of claiming the register does not exist |
 
 Suite counts are cumulative at the end of each commit and reconcile to the 569
 test baseline plus 574 new tests. Final: **1143 passed, 2 skipped, 1145 collected**.
@@ -1372,7 +1373,7 @@ out of it. There are no open pull requests.
 | Waves | 11 |
 | Tests | 569 at the start, **1189** now |
 | Audit findings | 6 found, 4 fixed, 2 documented as correct |
-| Migrations | head `0045_report_permissions` |
+| Migrations | head `0046_incident_register` |
 
 ### What was built after the plan finished
 

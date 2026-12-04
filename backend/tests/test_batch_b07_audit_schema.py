@@ -126,7 +126,7 @@ def test_migration_creates_the_columns(bootstrapped_db: Path) -> None:
 
     missing = REQUIRED_COLUMNS - columns
     assert not missing, f"migration did not create {sorted(missing)}"
-    assert version == "0045_report_permissions"
+    assert version == "0046_incident_register"
 
 
 def test_migration_and_model_agree(bootstrapped_db: Path) -> None:

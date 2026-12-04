@@ -60,6 +60,7 @@ from app.api.v1.endpoints.configuration import router as configuration_router
 from app.api.v1.endpoints.edition import router as edition_router
 from app.api.v1.endpoints.help import router as help_router
 from app.api.v1.endpoints.home import router as home_router
+from app.api.v1.endpoints.incidents import router as incidents_router
 from app.api.v1.endpoints.indicators import router as indicators_router
 from app.api.v1.endpoints.institute import router as institute_router
 from app.api.v1.endpoints.user_permissions import router as user_permissions_router
@@ -103,6 +104,7 @@ MODULE_ROUTERS: dict[str, tuple] = {
         tutorial_router,
         configuration_router,
         compliance_router,
+        incidents_router,
         patients_router,
         visits_router,
         opd_tokens_router,

@@ -159,6 +159,9 @@ def test_every_data_endpoint_module_is_covered() -> None:
         "followups": {"clinical"},
         "goods_receipts": {"procurement"},
         "icd11": {"masters"},
+        # the incident register (PSQ.1) is its own module, not part of compliance:
+        # recording a fall is a different permission from reading the audit trail.
+        "incidents": {"incidents"},
         "inventory_items": {"inventory"},
         "investigation_results": {"investigations"},
         "investigations": {"investigations"},
@@ -208,7 +211,7 @@ def test_no_permission_is_declared_that_no_endpoint_needs() -> None:
         "patients", "opd", "clinical", "prescriptions", "ipd", "investigations",
         "pharmacy", "inventory", "procurement", "billing", "mrd", "reporting",
         "audit", "users", "roles", "settings", "masters", "backup",
-        "maintenance", "health", "reports",
+        "maintenance", "health", "reports", "incidents",
     }
     orphans = {spec.module for spec in PERMISSIONS} - used
     assert not orphans, f"catalogue declares modules no endpoint maps to: {sorted(orphans)}"
