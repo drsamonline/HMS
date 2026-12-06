@@ -88,9 +88,40 @@ Ordered by cost, cheapest first.
    rest of medication safety.
 3. **Consent register** — one table linked to procedure. Unlocks records and consent.
 4. **Feedback and complaints register** — one table. Unlocks patient experience.
-5. **Infection surveillance** — the only one that needs denominators (device-days),
-   so it needs a daily census, not just an event table. Most expensive.
+5. **Infection surveillance** — needs device-days, and a device-day is not an
+   admission-day: it needs a daily census of who is on a line or a catheter.
+   Patient-days are already computable (see below); this one is the remaining
+   denominator and the most expensive item on the list.
 6. **Theatre list** — planned against actual times. Unlocks utilisation.
+
+## The denominators: patient-days is now a number this product can produce
+
+Every PSQ.3 safety indicator is a rate, and a rate is meaningless until its
+denominator is named. The standard asks for three: admissions, patient-days and
+device-days.
+
+**Admissions** and **patient-days** are now both reportable. `patient_days` is a
+declared indicator (`app/core/indicators.py`) computed by
+`app/services/indicators.py`, and the arithmetic that produces it lives in one
+function, `occupied_days`, because it is the same question for every rate and four
+of its answers are easy to get wrong:
+
+- an episode admitted before the period contributes **only its part inside** the
+  period, so a March admission does not inflate April;
+- a discharge after the period is **clipped at the period end**, so a patient still
+  in the building is not counted as if they had left;
+- an episode with no discharge — or with a **cancelled** discharge record — occupies
+  to the end of the period, never to "now";
+- a discharge at or before the period start contributes **zero**, not a negative
+  number and not one day.
+
+A period in which nobody was admitted returns `None`, not `0`, for the same reason
+every other ratio here does: "nobody was admitted" and "0 patient-days" are
+different statements.
+
+**Device-days remain the gap.** They cannot be derived from the admission and
+discharge timestamps, because the product does not record which device a patient
+was on or for which days. That is the daily census item 5 above still needs.
 
 ## What this means for a sales conversation
 

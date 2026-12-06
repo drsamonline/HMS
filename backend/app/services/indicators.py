@@ -95,6 +95,66 @@ async def inpatients_admitted(db: AsyncSession, start: datetime, end: datetime) 
     return float(await _count(db, Admission, start, end, Admission.admission_datetime))
 
 
+def occupied_days(
+    start: datetime, end: datetime, admitted: datetime, discharged: datetime | None
+) -> float:
+    """How much of ``[start, end)`` one episode occupied a bed.
+
+    This is the denominator every PSQ.3 rate is divided by, so it is one function
+    in one place rather than a ``total_seconds()`` in each indicator. A bed-day is
+    a bed-day whether or not the episode began or ended inside the window, so the
+    four ways this is easy to get wrong are all handled here:
+
+    * an episode admitted BEFORE the window contributes only its part inside it -
+      otherwise a stay that began in March inflates April's rate;
+    * a discharge AFTER the window is clipped at ``end`` - otherwise a patient
+      still in the building is counted as if they had already left;
+    * an episode still open (``discharged is None``, or a discharge record that was
+      cancelled) occupies to ``end``, never to "now";
+    * a discharge at or before ``start`` contributes nothing - not a negative
+      number, and not one day. That is the ``to_moment <= from_moment`` test
+      below rather than an early return, so a discharge recorded BEFORE the
+      admission (bad data) also yields zero instead of a negative bed-day.
+    """
+
+    from_moment = max(admitted, start)
+    to_moment = end if discharged is None else min(discharged, end)
+    if to_moment <= from_moment:
+        return 0.0
+    return (to_moment - from_moment).total_seconds() / 86400
+
+
+async def patient_days(db: AsyncSession, start: datetime, end: datetime) -> float | None:
+    """Bed-days occupied inside the period - the denominator the rates need.
+
+    Only episodes that overlap the window are read, and a discharge record with
+    ``discharge_status == "cancelled"`` is treated as no discharge at all: the
+    episode is still open, and a cancelled record must not end a stay it never
+    ended. None when the hospital had nobody admitted, because "no inpatient days"
+    and "0 patient-days" are different statements.
+    """
+
+    rows = await db.execute(
+        select(Admission.admission_datetime, Discharge.discharge_datetime, Discharge.discharge_status)
+        .outerjoin(Discharge, Discharge.admission_id == Admission.id)
+        .where(
+            Admission.admission_datetime < end,
+            (Discharge.discharge_datetime.is_(None))
+            | (Discharge.discharge_datetime > start)
+            | (Discharge.discharge_status == "cancelled"),
+        )
+    )
+    episodes = rows.all()
+    if not episodes:
+        return None
+    total = 0.0
+    for admitted, discharged, status in episodes:
+        if status == "cancelled":
+            discharged = None
+        total += occupied_days(start, end, admitted, discharged)
+    return round(total, 2)
+
+
 async def prescriptions_per_visit(db: AsyncSession, start: datetime, end: datetime) -> float | None:
     prescriptions = await _count(
         db, Prescription, start, end, Prescription.prescription_datetime
@@ -256,6 +316,7 @@ COMPUTERS = {
     "new_vs_followup": new_vs_followup,
     "bed_occupancy": bed_occupancy,
     "inpatients_admitted": inpatients_admitted,
+    "patient_days": patient_days,
     "prescriptions_per_visit": prescriptions_per_visit,
     "adverse_events_reported": adverse_events_reported,
     "certificates_issued": certificates_issued,
