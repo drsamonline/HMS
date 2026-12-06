@@ -85,6 +85,15 @@ INDICATORS: tuple[Indicator, ...] = (
         group="inpatient",
     ),
     Indicator(
+        code="patient_days",
+        name="Patient days",
+        numerator="Bed-days occupied inside the period, each episode clipped to the period",
+        denominator="count",
+        unit="days",
+        standard="NABH PSQ.3",
+        group="inpatient",
+    ),
+    Indicator(
         code="prescriptions_per_visit",
         name="Prescriptions per visit",
         numerator="Prescriptions issued in the period",

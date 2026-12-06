@@ -135,12 +135,12 @@ def isolated(monkeypatch):
     session_module.get_session_factory.cache_clear()
 
 
-def test_the_endpoint_serves_thirteen_indicators(isolated) -> None:
+def test_the_endpoint_serves_fourteen_indicators(isolated) -> None:
     from tests._qa_harness import auth_headers, make_client
 
     with make_client() as client:
         rows = client.get("/api/v1/indicators", headers=auth_headers()).json()
 
-    assert len(rows) == 13
+    assert len(rows) == 14
     outcomes = [row for row in rows if row["group"] == "outcomes"]
     assert len(outcomes) == 3
