@@ -95,6 +95,95 @@ async def inpatients_admitted(db: AsyncSession, start: datetime, end: datetime) 
     return float(await _count(db, Admission, start, end, Admission.admission_datetime))
 
 
+#: An admission in one of these states never occupied a bed, so it is not bed-days.
+NEVER_ADMITTED = ("cancelled", "canceled", "void")
+
+
+def _as_aware(value: datetime, like: datetime) -> datetime:
+    """``value`` in the same awareness as the period bounds.
+
+    SQLite hands back a naive datetime for a column declared timezone-aware, and the
+    period bounds arrive aware. Comparing the two raises ``TypeError: can't compare
+    offset-naive and offset-aware datetimes`` - in production, not in a test that
+    seeded aware rows. The stored value is taken to be in the period's timezone, and
+    nothing is shifted.
+    """
+
+    if (value.tzinfo is None) == (like.tzinfo is None):
+        return value
+    if like.tzinfo is None:
+        return value.replace(tzinfo=None)
+    return value.replace(tzinfo=like.tzinfo)
+
+
+def bed_days(
+    episodes: list[tuple[datetime, datetime | None]], start: datetime, end: datetime
+) -> float | None:
+    """Bed-days the episodes occupy inside ``[start, end)``.
+
+    The part of an episode that falls inside the period is what counts, because a
+    patient admitted in March and discharged in April occupied a bed in both months
+    and neither month may claim the whole stay. An episode with no discharge has not
+    stopped occupying a bed: it runs to the end of the period, which is why this
+    figure can be computed for the current month at all.
+
+    ``None`` when the period is empty or inverted - there is no window to measure -
+    and ``0.0`` when the window is real and no bed was occupied in it. Those are
+    different statements, and a rate divides by this figure: dividing by ``None``
+    must fail loudly, dividing by zero must return no rate.
+    """
+
+    if end <= start:
+        return None
+    total = 0.0
+    for admitted, discharged in episodes:
+        if admitted is None:
+            continue
+        began = max(_as_aware(admitted, start), start)
+        if discharged is None:
+            finished = end
+        else:
+            finished = min(_as_aware(discharged, start), end)
+        if finished <= began:
+            continue
+        total += (finished - began).total_seconds() / 86400
+    return round(total, 2)
+
+
+async def patient_days(db: AsyncSession, start: datetime, end: datetime) -> float | None:
+    """Inpatient bed-days inside the period: the denominator PSQ.3 rates divide by.
+
+    Falls, pressure ulcers and device infections are reported per 1,000 patient-days,
+    so a hospital cannot report a rate at all until it can count the days. This reads
+    the admission and discharge records the hospital already keeps; a discharge whose
+    ``discharge_status`` is not ``discharged`` (a cancelled record) does not end the
+    episode, because the patient did not leave when that row says.
+    """
+
+    rows = await db.execute(
+        select(
+            Admission.admission_datetime,
+            Admission.admission_status,
+            Discharge.discharge_datetime,
+            Discharge.discharge_status,
+        )
+        .select_from(Admission)
+        .outerjoin(Discharge, Discharge.admission_id == Admission.id)
+        .where(Admission.admission_datetime < end)
+    )
+    episodes: list[tuple[datetime, datetime | None]] = []
+    for admitted, status, discharged_at, discharge_status in rows.all():
+        if str(status or "").lower() in NEVER_ADMITTED:
+            continue
+        ended = (
+            discharged_at
+            if discharged_at is not None and str(discharge_status or "").lower() == "discharged"
+            else None
+        )
+        episodes.append((admitted, ended))
+    return bed_days(episodes, start, end)
+
+
 async def prescriptions_per_visit(db: AsyncSession, start: datetime, end: datetime) -> float | None:
     prescriptions = await _count(
         db, Prescription, start, end, Prescription.prescription_datetime
@@ -256,6 +345,7 @@ COMPUTERS = {
     "new_vs_followup": new_vs_followup,
     "bed_occupancy": bed_occupancy,
     "inpatients_admitted": inpatients_admitted,
+    "patient_days": patient_days,
     "prescriptions_per_visit": prescriptions_per_visit,
     "adverse_events_reported": adverse_events_reported,
     "certificates_issued": certificates_issued,
@@ -334,4 +424,12 @@ async def compute_all(db: AsyncSession, start: datetime, end: datetime) -> list[
     return [await compute(db, indicator.code, start, end) for indicator in INDICATORS]
 
 
-__all__ = ["COMPUTERS", "compute", "compute_all", "month_periods", "series"]
+__all__ = [
+    "COMPUTERS",
+    "bed_days",
+    "compute",
+    "compute_all",
+    "month_periods",
+    "patient_days",
+    "series",
+]

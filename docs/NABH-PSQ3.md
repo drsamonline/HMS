@@ -34,8 +34,8 @@ leaving a hospital to discover it.
 | Records and consent | Consent completeness, record completeness, certificate turnaround | partial | A consent register. Certificate issuance is recorded; the consent that should precede a procedure is not |
 | Inpatient activity | Admissions, bed occupancy, average length of stay | **yes** | — |
 | Medication safety | Medication errors, adverse drug events, look-alike sound-alike | partial | An incident register. The pharmacovigilance table records adverse events to products, which is **one indicator in this family, not the family** |
-| Patient safety incidents | Falls, pressure ulcers, sentinel events, wrong-patient events | **no** | A general incident register with severity, review and closure |
-| Healthcare-associated infection | SSI, VAP, CAUTI, bloodstream infection, hand hygiene | **no** | An infection surveillance register and device-day denominators |
+| Patient safety incidents | Falls, pressure ulcers, sentinel events, wrong-patient events | **no** | A general incident register with severity, review and closure. The denominator a rate divides by is no longer missing: `patient_days` counts inpatient bed-days |
+| Healthcare-associated infection | SSI, VAP, CAUTI, bloodstream infection, hand hygiene | **no** | An infection surveillance register, and a **device-day** denominator — patient-days are now counted, but no table records a device per day |
 | Clinical outcomes | Mortality, unplanned re-admission, return to theatre, DAMA | partial | Mortality and DAMA are computable since `Discharge.discharge_outcome` was added; **return to theatre** still needs a theatre list |
 | Patient experience | Satisfaction, complaints received and resolved | **no** | A feedback and complaints register |
 | Staff safety | Needle-stick and sharps injuries, staff injury reporting | **no** | A staff incident register, separate from patient incidents |
@@ -66,6 +66,33 @@ because record-keeping got worse.
 The lesson is recorded rather than tidied away: a gap analysis that names one table
 and not its siblings will report a gap that is not there.
 
+## The denominator: bed-days, and why it was the thing to build first
+
+A falls rate is not a count. It is falls per 1,000 patient-days, and a hospital that
+cannot count patient-days cannot report the rate at all — it can only report how many
+falls happened, which is a number that falls when the ward is empty.
+
+`patient_days` (`backend/app/services/indicators.py`, declared in the spine) counts
+the bed-days each inpatient episode occupies **inside the period being reported**:
+
+* A stay that began before the period contributes only the part inside it, so
+  February and March cannot both claim the whole stay and halve every rate.
+* A stay that has not been discharged runs to the end of the period. Without that
+  rule the current month would report zero patient-days until it closed, and every
+  rate in it would be undefined exactly when someone wants to look at it.
+* A discharge whose status is `cancelled` does not end the episode; the patient did
+  not leave when that row says.
+* An admission cancelled before it started is not a bed-day at all.
+* An empty month is `0.0` and a rate over it is `None`. An inverted period is
+  `None`: there is no window to measure, which is a different statement.
+
+What this does **not** unlock is a single PSQ.3 indicator. The registers are still
+missing — there is nothing to put in the numerator. What it removes is the excuse
+that the denominators were the hard part: for falls and pressure ulcers they were
+arithmetic on records the hospital already keeps. Device-days (ventilator, catheter,
+central line) remain genuinely missing, because no table records a device per day;
+that is a daily census, not an event table.
+
 ## The zero that is not a zero
 
 An infection family with no surveillance register reports **nothing**, not zero. A
@@ -88,13 +115,16 @@ Ordered by cost, cheapest first.
    rest of medication safety.
 3. **Consent register** — one table linked to procedure. Unlocks records and consent.
 4. **Feedback and complaints register** — one table. Unlocks patient experience.
-5. **Infection surveillance** — the only one that needs denominators (device-days),
-   so it needs a daily census, not just an event table. Most expensive.
+5. **Infection surveillance** — a register plus **device-days**: a daily census of who
+   is on a ventilator, a catheter or a central line, not just an event table. Patient
+   days are already counted (`patient_days`), so only the device census is new. Most
+   expensive.
 6. **Theatre list** — planned against actual times. Unlocks utilisation.
 
 ## What this means for a sales conversation
 
-A hospital can be told, today and without exaggeration: HHMS produces nine indicators
-across three complete PSQ.3 families, and tells you honestly which of the remaining
-eight it cannot yet support and why. That is a better position than a dashboard of
+A hospital can be told, today and without exaggeration: HHMS produces ten indicators
+across three complete PSQ.3 families, counts the bed-days every safety rate divides
+by, and tells you honestly which of the remaining eight it cannot yet support and
+why. That is a better position than a dashboard of
 32 numbers whose definitions nobody can check.

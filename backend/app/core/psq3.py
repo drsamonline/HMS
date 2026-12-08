@@ -83,7 +83,12 @@ PSQ3_FAMILIES: tuple[Psq3Family, ...] = (
         name="Patient safety incidents",
         indicators=("patient falls", "pressure ulcers", "sentinel events", "wrong-patient events"),
         data_held=False,
-        missing_data="A general incident register with severity, review and closure.",
+        missing_data=(
+            "A general incident register with severity, review and closure. The "
+            "denominator a falls or pressure-ulcer rate divides by is no longer "
+            "missing: `patient_days` counts inpatient bed-days from the admission "
+            "and discharge records."
+        ),
     ),
     Psq3Family(
         code="infection",
@@ -95,7 +100,10 @@ PSQ3_FAMILIES: tuple[Psq3Family, ...] = (
         missing_data=(
             "An infection surveillance register and device-day denominators. A hospital "
             "with no inpatient devices would report zero, which is not the same as "
-            "reporting nothing - and the difference must be recorded, not assumed."
+            "reporting nothing - and the difference must be recorded, not assumed. "
+            "Patient-days are no longer missing (`patient_days`), but a device-day "
+            "denominator needs the device to be recorded per day, and no table "
+            "records one."
         ),
     ),
     Psq3Family(
