@@ -141,6 +141,7 @@ def test_the_endpoint_serves_every_declared_indicator(isolated) -> None:
     with make_client() as client:
         rows = client.get("/api/v1/indicators", headers=auth_headers()).json()
 
-    assert len(rows) == 14
+    # Fourteen at B39; three device-day denominators joined the spine at B120.
+    assert len(rows) == 17
     outcomes = [row for row in rows if row["group"] == "outcomes"]
     assert len(outcomes) == 3

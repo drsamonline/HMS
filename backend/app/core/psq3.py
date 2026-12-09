@@ -98,12 +98,12 @@ PSQ3_FAMILIES: tuple[Psq3Family, ...] = (
                     "hand hygiene compliance"),
         data_held=False,
         missing_data=(
-            "An infection surveillance register and device-day denominators. A hospital "
-            "with no inpatient devices would report zero, which is not the same as "
-            "reporting nothing - and the difference must be recorded, not assumed. "
-            "Patient-days are no longer missing (`patient_days`), but a device-day "
-            "denominator needs the device to be recorded per day, and no table "
-            "records one."
+            "An infection surveillance register - there is nothing to put in the "
+            "numerator. The denominators are no longer missing: `patient_days` counts "
+            "bed-days, and `ventilator_days`, `catheter_days` and `central_line_days` "
+            "count device-days from the `DeviceDay` daily census. A census that was "
+            "never kept reports nothing rather than zero, so the two cannot be "
+            "confused."
         ),
     ),
     Psq3Family(

@@ -23,6 +23,7 @@ from .setting_value import SettingValue
 from .setup_state import SetupState
 from .department import Department
 from .department_service import DepartmentService
+from .device_day import DeviceDay
 from .diagnosis import Diagnosis
 from .designation import Designation
 from .dispense_record import DispenseRecord

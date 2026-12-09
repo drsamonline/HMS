@@ -24,6 +24,7 @@ from app.core.indicators import BY_CODE, INDICATORS
 from app.models.admission import Admission
 from app.models.adverse_event import AdverseEvent
 from app.models.bed import Bed
+from app.models.device_day import DeviceDay
 from app.models.discharge import Discharge
 from app.models.followup import FollowUp
 from app.models.investigation import Investigation
@@ -182,6 +183,71 @@ async def patient_days(db: AsyncSession, start: datetime, end: datetime) -> floa
         )
         episodes.append((admitted, ended))
     return bed_days(episodes, start, end)
+
+
+def device_days_from_census(
+    entries: list[tuple[datetime, bool]], start: datetime, end: datetime
+) -> float | None:
+    """Device-days the census records inside ``[start, end)``.
+
+    ``entries`` is one pair per census row - the day it describes, and whether the
+    patient was on this particular device that day. Two statements that a report must
+    not confuse, and which a naive count does confuse:
+
+    * **No census rows at all is ``None``, not ``0``.** A ward where nobody was on a
+      ventilator and a ward where nobody counted look identical if both print zero, and
+      only one of them is a fact. ``None`` says "nothing was recorded", which is what
+      an unkept census is.
+    * **Rows that all say "no device" is ``0.0``.** The census was kept, the patient was
+      on nothing, and the rate that divides by this is genuinely zero-risk rather than
+      unknown.
+
+    An inverted period is ``None`` as well: there is no window to measure.
+    """
+
+    if end <= start:
+        return None
+    inside = [
+        on_device
+        for day, on_device in entries
+        if start <= _as_aware(day, start) < end
+    ]
+    if not inside:
+        return None
+    return float(sum(1 for on_device in inside if on_device))
+
+
+async def _device_days(db: AsyncSession, start: datetime, end: datetime, device) -> float | None:
+    """One device's census days, read from ``DeviceDay``."""
+
+    if end <= start:
+        return None
+    rows = await db.execute(
+        select(DeviceDay.census_date, device).where(
+            DeviceDay.census_date >= start, DeviceDay.census_date < end
+        )
+    )
+    return device_days_from_census(
+        [(day, bool(flag)) for day, flag in rows.all()], start, end
+    )
+
+
+async def ventilator_days(db: AsyncSession, start: datetime, end: datetime) -> float | None:
+    """Ventilator-days: the denominator a VAP rate divides by."""
+
+    return await _device_days(db, start, end, DeviceDay.ventilator)
+
+
+async def catheter_days(db: AsyncSession, start: datetime, end: datetime) -> float | None:
+    """Urinary catheter-days: the denominator a CAUTI rate divides by."""
+
+    return await _device_days(db, start, end, DeviceDay.urinary_catheter)
+
+
+async def central_line_days(db: AsyncSession, start: datetime, end: datetime) -> float | None:
+    """Central line-days: the denominator a bloodstream-infection rate divides by."""
+
+    return await _device_days(db, start, end, DeviceDay.central_line)
 
 
 async def prescriptions_per_visit(db: AsyncSession, start: datetime, end: datetime) -> float | None:
@@ -346,6 +412,9 @@ COMPUTERS = {
     "bed_occupancy": bed_occupancy,
     "inpatients_admitted": inpatients_admitted,
     "patient_days": patient_days,
+    "ventilator_days": ventilator_days,
+    "catheter_days": catheter_days,
+    "central_line_days": central_line_days,
     "prescriptions_per_visit": prescriptions_per_visit,
     "adverse_events_reported": adverse_events_reported,
     "certificates_issued": certificates_issued,
@@ -431,5 +500,9 @@ __all__ = [
     "compute_all",
     "month_periods",
     "patient_days",
+    "ventilator_days",
+    "catheter_days",
+    "central_line_days",
+    "device_days_from_census",
     "series",
 ]

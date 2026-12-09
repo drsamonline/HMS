@@ -98,6 +98,42 @@ INDICATORS: tuple[Indicator, ...] = (
         group="inpatient",
     ),
     Indicator(
+        code="ventilator_days",
+        name="Ventilator days",
+        numerator=(
+            "Census days on which an inpatient was recorded as being on a ventilator "
+            "inside the period, one day per patient per day"
+        ),
+        denominator="count",
+        unit="days",
+        standard="NABH PSQ.3",
+        group="inpatient",
+    ),
+    Indicator(
+        code="catheter_days",
+        name="Urinary catheter days",
+        numerator=(
+            "Census days on which an inpatient was recorded as having a urinary "
+            "catheter inside the period, one day per patient per day"
+        ),
+        denominator="count",
+        unit="days",
+        standard="NABH PSQ.3",
+        group="inpatient",
+    ),
+    Indicator(
+        code="central_line_days",
+        name="Central line days",
+        numerator=(
+            "Census days on which an inpatient was recorded as having a central line "
+            "inside the period, one day per patient per day"
+        ),
+        denominator="count",
+        unit="days",
+        standard="NABH PSQ.3",
+        group="inpatient",
+    ),
+    Indicator(
         code="prescriptions_per_visit",
         name="Prescriptions per visit",
         numerator="Prescriptions issued in the period",

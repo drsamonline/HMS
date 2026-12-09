@@ -91,12 +91,14 @@ above and a complete assessment.
    from adverse drug events, with review and closure.
 2. **PSQ.3 organisational KPIs** — the 32 mandatory indicators plus the 18
    department-specific ones. The spine exists (`backend/app/core/indicators.py`):
-   fourteen indicators are declared and computed. Coverage is assessed by family in
+   seventeen indicators are declared and computed. Coverage is assessed by family in
    `docs/NABH-PSQ3.md` and served at `GET /api/v1/indicators/psq3`: three families
    are fully reportable, three partly, five not at all. The enumeration itself is
    blocked on the NABH standard document, which is not in this repository — see
    PSQ.3 below. The fourteenth is `patient_days` — the bed-day denominator every
-   per-1,000-days rate divides by.
+   per-1,000-days rate divides by — and the fifteenth to seventeenth are the device-day
+   denominators: `ventilator_days`, `catheter_days` and `central_line_days`, counted
+   from the `DeviceDay` daily census.
 3. **DH.7 interoperability** — FHIR or HL7 exchange. Deliberately out of scope for a
    LAN SQLite product; the data model is frozen and a rewrite is not warranted.
 4. **DH.8 electronic signatures** — a signed assertion of who approved what,

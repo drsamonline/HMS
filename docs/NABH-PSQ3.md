@@ -35,7 +35,7 @@ leaving a hospital to discover it.
 | Inpatient activity | Admissions, bed occupancy, average length of stay | **yes** | — |
 | Medication safety | Medication errors, adverse drug events, look-alike sound-alike | partial | An incident register. The pharmacovigilance table records adverse events to products, which is **one indicator in this family, not the family** |
 | Patient safety incidents | Falls, pressure ulcers, sentinel events, wrong-patient events | **no** | A general incident register with severity, review and closure. The denominator a rate divides by is no longer missing: `patient_days` counts inpatient bed-days |
-| Healthcare-associated infection | SSI, VAP, CAUTI, bloodstream infection, hand hygiene | **no** | An infection surveillance register, and a **device-day** denominator — patient-days are now counted, but no table records a device per day |
+| Healthcare-associated infection | SSI, VAP, CAUTI, bloodstream infection, hand hygiene | **no** | An infection surveillance register. The **device-day** denominators are no longer missing: `ventilator_days`, `catheter_days` and `central_line_days` count them from the `DeviceDay` daily census |
 | Clinical outcomes | Mortality, unplanned re-admission, return to theatre, DAMA | partial | Mortality and DAMA are computable since `Discharge.discharge_outcome` was added; **return to theatre** still needs a theatre list |
 | Patient experience | Satisfaction, complaints received and resolved | **no** | A feedback and complaints register |
 | Staff safety | Needle-stick and sharps injuries, staff injury reporting | **no** | A staff incident register, separate from patient incidents |
@@ -89,9 +89,29 @@ the bed-days each inpatient episode occupies **inside the period being reported*
 What this does **not** unlock is a single PSQ.3 indicator. The registers are still
 missing — there is nothing to put in the numerator. What it removes is the excuse
 that the denominators were the hard part: for falls and pressure ulcers they were
-arithmetic on records the hospital already keeps. Device-days (ventilator, catheter,
-central line) remain genuinely missing, because no table records a device per day;
-that is a daily census, not an event table.
+arithmetic on records the hospital already keeps.
+
+## Device-days: the second denominator (B120)
+
+Device-days are a **daily census**, not an event table, and that is what was missing:
+a row per inpatient per day saying which devices that patient was on. `DeviceDay` is
+that row, and three indicators read it — `ventilator_days`, `catheter_days` and
+`central_line_days` — which are the denominators a VAP, CAUTI and bloodstream-infection
+rate divide by. A census row with all three flags false is a real and useful fact: the
+patient was on nothing, and the ward can prove it counted.
+
+The rule the census holds to is this document's own "the zero that is not a zero",
+now enforced in code:
+
+* **No census rows in the period is `None`.** A ward where nobody was ventilated and a
+  ward where nobody counted both print zero if you let them, and only one is a fact.
+* **Rows that all say "no device" is `0.0`.** The census was kept; that zero is
+  measurable and a rate over it means something.
+
+What is still missing for the infection family is the **surveillance register** — the
+numerator. Device-days are the denominator, and a denominator with no numerator is a
+number the hospital still cannot report, which is why the family remains `data_held:
+false` in the coverage report while its stated reason changed.
 
 ## The zero that is not a zero
 
@@ -115,10 +135,10 @@ Ordered by cost, cheapest first.
    rest of medication safety.
 3. **Consent register** — one table linked to procedure. Unlocks records and consent.
 4. **Feedback and complaints register** — one table. Unlocks patient experience.
-5. **Infection surveillance** — a register plus **device-days**: a daily census of who
-   is on a ventilator, a catheter or a central line, not just an event table. Patient
-   days are already counted (`patient_days`), so only the device census is new. Most
-   expensive.
+5. **Infection surveillance** — the register. The **device-day census** it needed is
+   now in (`DeviceDay` → `ventilator_days`, `catheter_days`, `central_line_days`), and
+   patient days are counted (`patient_days`), so what is left is the numerator: who was
+   infected, with what, and when. Most expensive.
 6. **Theatre list** — planned against actual times. Unlocks utilisation.
 
 ## What this means for a sales conversation
