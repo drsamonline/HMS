@@ -1372,7 +1372,7 @@ out of it. There are no open pull requests.
 | Waves | 11 |
 | Tests | 569 at the start, **1189** now |
 | Audit findings | 6 found, 4 fixed, 2 documented as correct |
-| Migrations | head `0046_device_day_census` |
+| Migrations | head `0047_infection_register` |
 
 ### What was built after the plan finished
 

@@ -27,6 +27,7 @@ from app.models.bed import Bed
 from app.models.device_day import DeviceDay
 from app.models.discharge import Discharge
 from app.models.followup import FollowUp
+from app.models.infection_event import InfectionEvent
 from app.models.investigation import Investigation
 from app.models.investigation_result import InvestigationResult
 from app.models.medical_certificate import MedicalCertificate
@@ -250,6 +251,112 @@ async def central_line_days(db: AsyncSession, start: datetime, end: datetime) ->
     return await _device_days(db, start, end, DeviceDay.central_line)
 
 
+#: Each registered infection site, and the device-day indicator its rate divides by.
+#:
+#: A site with no device - a surgical site infection, which divides by procedures HHMS
+#: does not record - is deliberately absent: a rate with a denominator nobody can count
+#: is a number nobody can check.
+INFECTION_RATES: dict[str, str] = {
+    "vap": "ventilator_days",
+    "cauti": "catheter_days",
+    "bsi": "central_line_days",
+}
+
+_DEVICE_COLUMNS = {
+    "ventilator_days": DeviceDay.ventilator,
+    "catheter_days": DeviceDay.urinary_catheter,
+    "central_line_days": DeviceDay.central_line,
+}
+
+
+def device_associated_rate(cases: int, device_days: float | None) -> float | None:
+    """Infections per 1,000 device-days, or ``None`` when there is nothing to divide by.
+
+    Three statements that must not print the same number:
+
+    * **No census is ``None``.** ``device_days`` is ``None`` when the census was never
+      kept. A ward nobody counted is not a ward with no infection.
+    * **No exposure is ``None`` too.** Zero device-days means nobody was on the device,
+      so there is no rate: ``0.0`` would read as a perfect ward rather than an empty
+      one, and a case recorded against zero exposure is a data problem for a person to
+      resolve, not a rate for a dashboard.
+    * **A real zero is ``0.0``.** No cases over a denominator that exists is exactly
+      the number a hospital wants to see.
+    """
+
+    if device_days is None or device_days <= 0:
+        return None
+    return round(1000 * cases / device_days, 2)
+
+
+def count_infection_cases(
+    events: list[tuple[datetime, str]], site: str, start: datetime, end: datetime
+) -> int:
+    """Cases recorded for one site with an onset inside ``[start, end)``.
+
+    ``events`` is one pair per register row - the onset day, and the site. The count is
+    of **recorded** cases, so a register that was never kept reads as zero and this
+    function cannot tell that apart from a month with no infection. That is why the
+    rate's availability is decided by its denominator and not by this count, and why
+    the report carries the case count and the exposure separately.
+    """
+
+    if end <= start:
+        return 0
+    return sum(
+        1
+        for day, event_site in events
+        if event_site == site and start <= _as_aware(day, start) < end
+    )
+
+
+async def _infection_cases(
+    db: AsyncSession, start: datetime, end: datetime, site: str
+) -> int:
+    """One site's cases, read from the register."""
+
+    if end <= start:
+        return 0
+    rows = await db.execute(
+        select(InfectionEvent.onset_date, InfectionEvent.site).where(
+            InfectionEvent.site == site,
+            InfectionEvent.onset_date >= start,
+            InfectionEvent.onset_date < end,
+        )
+    )
+    return count_infection_cases(
+        [(day, recorded_site) for day, recorded_site in rows.all()], site, start, end
+    )
+
+
+async def _infection_rate(
+    db: AsyncSession, start: datetime, end: datetime, site: str
+) -> float | None:
+    """Cases over device-days for one site: the numerator the register supplies."""
+
+    cases = await _infection_cases(db, start, end, site)
+    days = await _device_days(db, start, end, _DEVICE_COLUMNS[INFECTION_RATES[site]])
+    return device_associated_rate(cases, days)
+
+
+async def vap_rate(db: AsyncSession, start: datetime, end: datetime) -> float | None:
+    """Ventilator-associated pneumonia, per 1,000 ventilator-days."""
+
+    return await _infection_rate(db, start, end, "vap")
+
+
+async def cauti_rate(db: AsyncSession, start: datetime, end: datetime) -> float | None:
+    """Catheter-associated urinary infection, per 1,000 catheter-days."""
+
+    return await _infection_rate(db, start, end, "cauti")
+
+
+async def bsi_rate(db: AsyncSession, start: datetime, end: datetime) -> float | None:
+    """Bloodstream infection, per 1,000 central-line days."""
+
+    return await _infection_rate(db, start, end, "bsi")
+
+
 async def prescriptions_per_visit(db: AsyncSession, start: datetime, end: datetime) -> float | None:
     prescriptions = await _count(
         db, Prescription, start, end, Prescription.prescription_datetime
@@ -415,6 +522,9 @@ COMPUTERS = {
     "ventilator_days": ventilator_days,
     "catheter_days": catheter_days,
     "central_line_days": central_line_days,
+    "vap_rate": vap_rate,
+    "cauti_rate": cauti_rate,
+    "bsi_rate": bsi_rate,
     "prescriptions_per_visit": prescriptions_per_visit,
     "adverse_events_reported": adverse_events_reported,
     "certificates_issued": certificates_issued,
@@ -504,5 +614,11 @@ __all__ = [
     "catheter_days",
     "central_line_days",
     "device_days_from_census",
+    "device_associated_rate",
+    "count_infection_cases",
+    "INFECTION_RATES",
+    "vap_rate",
+    "cauti_rate",
+    "bsi_rate",
     "series",
 ]

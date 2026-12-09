@@ -35,7 +35,7 @@ leaving a hospital to discover it.
 | Inpatient activity | Admissions, bed occupancy, average length of stay | **yes** | — |
 | Medication safety | Medication errors, adverse drug events, look-alike sound-alike | partial | An incident register. The pharmacovigilance table records adverse events to products, which is **one indicator in this family, not the family** |
 | Patient safety incidents | Falls, pressure ulcers, sentinel events, wrong-patient events | **no** | A general incident register with severity, review and closure. The denominator a rate divides by is no longer missing: `patient_days` counts inpatient bed-days |
-| Healthcare-associated infection | SSI, VAP, CAUTI, bloodstream infection, hand hygiene | **no** | An infection surveillance register. The **device-day** denominators are no longer missing: `ventilator_days`, `catheter_days` and `central_line_days` count them from the `DeviceDay` daily census |
+| Healthcare-associated infection | SSI, VAP, CAUTI, bloodstream infection, hand hygiene | partial | SSI, which divides by procedures HHMS does not record, and hand hygiene compliance, which needs an audit of opportunities. **VAP, CAUTI and bloodstream infection are reportable**: `InfectionEvent` is the surveillance register (site, organism, onset date) that supplies the numerator, and `ventilator_days`, `catheter_days` and `central_line_days` count the device-day denominators from the `DeviceDay` daily census |
 | Clinical outcomes | Mortality, unplanned re-admission, return to theatre, DAMA | partial | Mortality and DAMA are computable since `Discharge.discharge_outcome` was added; **return to theatre** still needs a theatre list |
 | Patient experience | Satisfaction, complaints received and resolved | **no** | A feedback and complaints register |
 | Staff safety | Needle-stick and sharps injuries, staff injury reporting | **no** | A staff incident register, separate from patient incidents |
@@ -108,10 +108,21 @@ now enforced in code:
 * **Rows that all say "no device" is `0.0`.** The census was kept; that zero is
   measurable and a rate over it means something.
 
-What is still missing for the infection family is the **surveillance register** — the
-numerator. Device-days are the denominator, and a denominator with no numerator is a
-number the hospital still cannot report, which is why the family remains `data_held:
-false` in the coverage report while its stated reason changed.
+The **surveillance register** — the numerator — arrived at B121: `InfectionEvent`
+records one row per diagnosed infection, with its site (`vap`, `cauti`, `bsi`), the
+organism grown and the onset date, and `vap_rate`, `cauti_rate` and `bsi_rate` divide
+those cases by the matching device-days per 1,000. Two of the five indicators are still
+out of reach and the family still reports `data_held: false` for them: a surgical site
+infection divides by procedures, which HHMS does not record, and hand hygiene compliance
+needs an audit of opportunities that nothing here captures.
+
+The rate has a third state the spine's rule does not cover. **Zero device-days is
+`None`, not `0.0`**: nobody on the device means no exposure to divide by, and printing
+zero would read as a perfect ward rather than an empty one. A case recorded against zero
+exposure is a data problem for a person to resolve, never a rate for a dashboard. And
+because a register that was never opened reads as zero cases, the case count and the
+exposure are reported separately — only the denominator can say whether a zero means
+anything.
 
 ## The zero that is not a zero
 

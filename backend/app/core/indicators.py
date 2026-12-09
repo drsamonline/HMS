@@ -134,6 +134,39 @@ INDICATORS: tuple[Indicator, ...] = (
         group="inpatient",
     ),
     Indicator(
+        code="vap_rate",
+        name="Ventilator-associated pneumonia",
+        numerator=(
+            "Infections registered at site `vap` with an onset date inside the period"
+        ),
+        denominator="Ventilator-days in the same period, per 1,000",
+        unit="per_1000_device_days",
+        standard="NABH PSQ.3",
+        group="safety",
+    ),
+    Indicator(
+        code="cauti_rate",
+        name="Catheter-associated urinary infection",
+        numerator=(
+            "Infections registered at site `cauti` with an onset date inside the period"
+        ),
+        denominator="Urinary catheter-days in the same period, per 1,000",
+        unit="per_1000_device_days",
+        standard="NABH PSQ.3",
+        group="safety",
+    ),
+    Indicator(
+        code="bsi_rate",
+        name="Central line-associated bloodstream infection",
+        numerator=(
+            "Infections registered at site `bsi` with an onset date inside the period"
+        ),
+        denominator="Central line-days in the same period, per 1,000",
+        unit="per_1000_device_days",
+        standard="NABH PSQ.3",
+        group="safety",
+    ),
+    Indicator(
         code="prescriptions_per_visit",
         name="Prescriptions per visit",
         numerator="Prescriptions issued in the period",
