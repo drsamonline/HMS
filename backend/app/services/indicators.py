@@ -27,6 +27,7 @@ from app.models.bed import Bed
 from app.models.device_day import DeviceDay
 from app.models.discharge import Discharge
 from app.models.followup import FollowUp
+from app.models.hand_hygiene_observation import HandHygieneObservation
 from app.models.infection_event import InfectionEvent
 from app.models.investigation import Investigation
 from app.models.investigation_result import InvestigationResult
@@ -513,6 +514,64 @@ async def discharge_against_advice(db: AsyncSession, start: datetime, end: datet
     return await _outcome_share(db, start, end, "against_advice")
 
 
+def hand_hygiene_compliance_from_sessions(
+    sessions: list[tuple[datetime, int, int]], start: datetime, end: datetime
+) -> float | None:
+    """Hand hygiene compliance in ``[start, end)``, as a percentage, or ``None``.
+
+    ``sessions`` is one triple per audit row - the day the session was held, the
+    opportunities the observer counted and how many of those were compliant.
+
+    Three statements that must not print the same number:
+
+    * **No audit rows is ``None``.** A ward nobody audited is not a ward that washes
+      its hands; ``0.0`` would read as total non-compliance by staff who were never
+      watched, and ``100.0`` as a perfect ward. Neither is a fact.
+    * **Zero opportunities is ``None`` too.** A session that recorded nobody in the bay
+      is a real observation, but it is not an exposure: a rate over zero opportunities
+      is 0/0, and the honest answer is that there is nothing to divide.
+    * **A real zero is ``0.0``.** An audit that watched ten moments and saw none
+      performed is the number a hospital most needs to see, and it must not be
+      suppressed.
+
+    An inverted period is ``None`` as well: there is no window to measure.
+    """
+
+    if end <= start:
+        return None
+    opportunities = 0
+    compliant = 0
+    for day, seen, performed in sessions:
+        if start <= _as_aware(day, start) < end:
+            opportunities += seen
+            compliant += performed
+    if opportunities <= 0:
+        return None
+    return round(100 * compliant / opportunities, 2)
+
+
+async def hand_hygiene_compliance(
+    db: AsyncSession, start: datetime, end: datetime
+) -> float | None:
+    """Hand hygiene compliance, read from the audit register."""
+
+    if end <= start:
+        return None
+    rows = await db.execute(
+        select(
+            HandHygieneObservation.observed_on,
+            HandHygieneObservation.opportunities,
+            HandHygieneObservation.compliant,
+        ).where(
+            HandHygieneObservation.observed_on >= start,
+            HandHygieneObservation.observed_on < end,
+        )
+    )
+    return hand_hygiene_compliance_from_sessions(
+        [(day, seen, performed) for day, seen, performed in rows.all()], start, end
+    )
+
+
 COMPUTERS = {
     "opd_footfall": opd_footfall,
     "new_vs_followup": new_vs_followup,
@@ -525,6 +584,7 @@ COMPUTERS = {
     "vap_rate": vap_rate,
     "cauti_rate": cauti_rate,
     "bsi_rate": bsi_rate,
+    "hand_hygiene_compliance": hand_hygiene_compliance,
     "prescriptions_per_visit": prescriptions_per_visit,
     "adverse_events_reported": adverse_events_reported,
     "certificates_issued": certificates_issued,

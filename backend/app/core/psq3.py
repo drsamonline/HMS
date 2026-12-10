@@ -98,18 +98,20 @@ PSQ3_FAMILIES: tuple[Psq3Family, ...] = (
                     "hand hygiene compliance"),
         data_held=False,
         missing_data=(
-            "Surgical site infection and hand hygiene compliance. The register and the "
-            "device-day denominators are no longer missing: `InfectionEvent` supplies "
-            "the numerator (site, organism, onset date) and `patient_days`, "
-            "`ventilator_days`, `catheter_days` and `central_line_days` supply the "
-            "denominators, so `vap_rate`, `cauti_rate` and `bsi_rate` divide cases by "
-            "device-days per 1,000. A census that was never kept reports nothing "
-            "rather than zero, so an unmeasured ward and a clean one cannot be "
-            "confused. A surgical site infection divides by procedures, which HHMS "
-            "does not record, and hand hygiene compliance needs an audit of "
-            "opportunities that nothing here records."
+            "Surgical site infection. The register, the device-day denominators and the "
+            "hand hygiene audit are no longer missing: `InfectionEvent` supplies the "
+            "numerator (site, organism, onset date), `patient_days`, `ventilator_days`, "
+            "`catheter_days` and `central_line_days` supply the denominators, and "
+            "`HandHygieneObservation` counts the opportunities and compliant moments an "
+            "audit watched, so `vap_rate`, `cauti_rate`, `bsi_rate` and "
+            "`hand_hygiene_compliance` report. A census that was never kept and an audit "
+            "that was never held report nothing rather than zero, so an unmeasured ward "
+            "and a clean one cannot be confused. A surgical site infection divides by "
+            "procedures, which HHMS does not record."
         ),
-        served_by=("vap_rate", "cauti_rate", "bsi_rate"),
+        served_by=(
+            "vap_rate", "cauti_rate", "bsi_rate", "hand_hygiene_compliance",
+        ),
     ),
     Psq3Family(
         code="outcomes",

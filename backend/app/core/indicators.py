@@ -167,6 +167,18 @@ INDICATORS: tuple[Indicator, ...] = (
         group="safety",
     ),
     Indicator(
+        code="hand_hygiene_compliance",
+        name="Hand hygiene compliance",
+        numerator=(
+            "Moments in the period at which hand hygiene was performed, as counted by "
+            "a hand hygiene audit session"
+        ),
+        denominator="Moments at which it was indicated and observed, as a percentage",
+        unit="percent",
+        standard="NABH PSQ.3",
+        group="safety",
+    ),
+    Indicator(
         code="prescriptions_per_visit",
         name="Prescriptions per visit",
         numerator="Prescriptions issued in the period",

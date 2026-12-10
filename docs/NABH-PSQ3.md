@@ -35,7 +35,7 @@ leaving a hospital to discover it.
 | Inpatient activity | Admissions, bed occupancy, average length of stay | **yes** | — |
 | Medication safety | Medication errors, adverse drug events, look-alike sound-alike | partial | An incident register. The pharmacovigilance table records adverse events to products, which is **one indicator in this family, not the family** |
 | Patient safety incidents | Falls, pressure ulcers, sentinel events, wrong-patient events | **no** | A general incident register with severity, review and closure. The denominator a rate divides by is no longer missing: `patient_days` counts inpatient bed-days |
-| Healthcare-associated infection | SSI, VAP, CAUTI, bloodstream infection, hand hygiene | partial | SSI, which divides by procedures HHMS does not record, and hand hygiene compliance, which needs an audit of opportunities. **VAP, CAUTI and bloodstream infection are reportable**: `InfectionEvent` is the surveillance register (site, organism, onset date) that supplies the numerator, and `ventilator_days`, `catheter_days` and `central_line_days` count the device-day denominators from the `DeviceDay` daily census |
+| Healthcare-associated infection | SSI, VAP, CAUTI, bloodstream infection, hand hygiene | partial | SSI, which divides by procedures HHMS does not record. **VAP, CAUTI, bloodstream infection and hand hygiene compliance are reportable**: `InfectionEvent` is the surveillance register (site, organism, onset date) that supplies the numerator, `ventilator_days`, `catheter_days` and `central_line_days` count the device-day denominators from the `DeviceDay` daily census, and `HandHygieneObservation` counts the opportunities and compliant moments an audit session watched |
 | Clinical outcomes | Mortality, unplanned re-admission, return to theatre, DAMA | partial | Mortality and DAMA are computable since `Discharge.discharge_outcome` was added; **return to theatre** still needs a theatre list |
 | Patient experience | Satisfaction, complaints received and resolved | **no** | A feedback and complaints register |
 | Staff safety | Needle-stick and sharps injuries, staff injury reporting | **no** | A staff incident register, separate from patient incidents |
@@ -111,10 +111,19 @@ now enforced in code:
 The **surveillance register** — the numerator — arrived at B121: `InfectionEvent`
 records one row per diagnosed infection, with its site (`vap`, `cauti`, `bsi`), the
 organism grown and the onset date, and `vap_rate`, `cauti_rate` and `bsi_rate` divide
-those cases by the matching device-days per 1,000. Two of the five indicators are still
-out of reach and the family still reports `data_held: false` for them: a surgical site
-infection divides by procedures, which HHMS does not record, and hand hygiene compliance
-needs an audit of opportunities that nothing here captures.
+those cases by the matching device-days per 1,000.
+
+The **hand hygiene audit** arrived at B122: `HandHygieneObservation` records one row per
+observation session — ward, shift, day, the opportunities the observer counted and how
+many of those were taken — and `hand_hygiene_compliance` reports the percentage. It is a
+session, not a per-moment log, because that is how the audit is done on paper and a
+per-moment table would invite an app to invent moments nobody watched. No audit at all
+is `None`, zero opportunities is `None` (0/0 has no percentage), and ten moments watched
+with none performed is a real `0.0` that a dashboard must not suppress.
+
+One of the five indicators is still out of reach and the family still reports
+`data_held: false` for it: a surgical site infection divides by procedures, which HHMS
+does not record.
 
 The rate has a third state the spine's rule does not cover. **Zero device-days is
 `None`, not `0.0`**: nobody on the device means no exposure to divide by, and printing
@@ -146,10 +155,12 @@ Ordered by cost, cheapest first.
    rest of medication safety.
 3. **Consent register** — one table linked to procedure. Unlocks records and consent.
 4. **Feedback and complaints register** — one table. Unlocks patient experience.
-5. **Infection surveillance** — the register. The **device-day census** it needed is
-   now in (`DeviceDay` → `ventilator_days`, `catheter_days`, `central_line_days`), and
-   patient days are counted (`patient_days`), so what is left is the numerator: who was
-   infected, with what, and when. Most expensive.
+5. ~~**Infection surveillance**~~ — done. The **device-day census** it needed is in
+   (`DeviceDay` → `ventilator_days`, `catheter_days`, `central_line_days`), patient days
+   are counted (`patient_days`), the register (`InfectionEvent`) supplies who was
+   infected, with what and when, and the hand hygiene audit
+   (`HandHygieneObservation`) supplies the compliance rate. Four of the five indicators
+   report; only SSI is left, and it needs a procedure list this product does not keep.
 6. **Theatre list** — planned against actual times. Unlocks utilisation.
 
 ## What this means for a sales conversation

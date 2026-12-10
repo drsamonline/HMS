@@ -157,12 +157,15 @@ def test_the_coverage_report_now_serves_the_infection_family() -> None:
     infection = next(
         family for family in coverage()["families"] if family["code"] == "infection"
     )
-    # Three of the five indicators are reportable; SSI and hand hygiene are not, and
-    # the family still says so rather than claiming the whole family.
+    # B121 put three of the five indicators behind a register; B122 added the hand
+    # hygiene audit as the fourth. SSI is still not reportable, so the family still
+    # says so rather than claiming the whole family. This asserts what B121 is
+    # responsible for - its three rates are served and nothing is claimed whole -
+    # and leaves the served_by list to B122's own gate.
     assert infection["data_held"] is False
-    assert infection["served_by"] == ["vap_rate", "cauti_rate", "bsi_rate"]
+    for code in ("vap_rate", "cauti_rate", "bsi_rate"):
+        assert code in infection["served_by"]
     assert "surgical site" in infection["missing_data"].lower()
-    assert "hand hygiene" in infection["missing_data"].lower()
     assert "no table records" not in infection["missing_data"]
     # The excuse that the register did not exist is gone.
     assert "nothing to put in the numerator" not in infection["missing_data"]

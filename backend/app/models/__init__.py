@@ -24,6 +24,7 @@ from .setup_state import SetupState
 from .department import Department
 from .department_service import DepartmentService
 from .device_day import DeviceDay
+from .hand_hygiene_observation import HAND_HYGIENE_SHIFTS, HandHygieneObservation
 from .infection_event import INFECTION_SITE_DEVICES, InfectionEvent
 from .diagnosis import Diagnosis
 from .designation import Designation

@@ -424,6 +424,7 @@ it. A report that quietly covers two of three duties reads as a clean bill of he
 | B58 | 2026-11-11 | see `git log` | 9 tests | 1157 | The code audit: F-01 default admin password refused, F-06 broken audit chain surfaced on the home screen, four findings recorded unfixed |
 | B59 | 2026-11-11 | see `git log` | 9 tests | 1166 | F-05 closed by measurement: 21 real unescaped interpolations, 18 escaped, 6 reviewed into a baseline, gate strict and seen to fail. Release gate refuses a development key |
 | B118 | 2026-11-15 | this PR | 29 tests | 1232 | Server-side password policy: `app/core/password_policy.py`, wired into the four password-accepting DTOs. The length floor was the whole policy before it, so `password123`, `qwertyui` and `aaaaaaaa` were accepted for any account including the bootstrap administrator. Refusals name their rule and never echo the password. Mutation-checked: deny-list rule removed -> 10 red, `UserCreate` unwired -> 2 red. Two stale rows left `SECURITY.md`'s Not yet built table |
+| B122 | 2026-12-10 | straight to `main` | 19 tests | 1300 | The hand hygiene audit: `HandHygieneObservation` is one row per observation session (ward, shift, day, opportunities seen, moments compliant) rather than a per-moment log, and `hand_hygiene_compliance` reports the percentage the PSQ.3 infection family had named as missing since B121. Three states that must not print alike: no audit is `None`, zero opportunities is `None`, and a real `0.0` is reported rather than suppressed. The percentage is computed and never stored, so it cannot disagree with the two counts. Migration `0048_hand_hygiene_audit`; the infection family now serves four of its five indicators. Mutation-checked six ways, all red. (B119-B121 are recorded in `CHANGELOG.md`.) |
 
 Suite counts are cumulative at the end of each commit and reconcile to the 569
 test baseline plus 574 new tests. Final: **1143 passed, 2 skipped, 1145 collected**.
@@ -1372,7 +1373,7 @@ out of it. There are no open pull requests.
 | Waves | 11 |
 | Tests | 569 at the start, **1189** now |
 | Audit findings | 6 found, 4 fixed, 2 documented as correct |
-| Migrations | head `0047_infection_register` |
+| Migrations | head `0048_hand_hygiene_audit` |
 
 ### What was built after the plan finished
 

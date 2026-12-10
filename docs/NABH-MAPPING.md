@@ -91,7 +91,7 @@ above and a complete assessment.
    from adverse drug events, with review and closure.
 2. **PSQ.3 organisational KPIs** — the 32 mandatory indicators plus the 18
    department-specific ones. The spine exists (`backend/app/core/indicators.py`):
-   twenty indicators are declared and computed. Coverage is assessed by family in
+   twenty-one indicators are declared and computed. Coverage is assessed by family in
    `docs/NABH-PSQ3.md` and served at `GET /api/v1/indicators/psq3`: three families
    are fully reportable, four partly, four not at all. The enumeration itself is
    blocked on the NABH standard document, which is not in this repository — see
@@ -101,7 +101,8 @@ above and a complete assessment.
    from the `DeviceDay` daily census; and the eighteenth to twentieth are the rates
    those denominators were counted for — `vap_rate`, `cauti_rate` and `bsi_rate`,
    dividing cases from the `InfectionEvent` surveillance register by device-days per
-   1,000.
+   1,000; and the twenty-first is `hand_hygiene_compliance`, the percentage an audit
+   session recorded through `HandHygieneObservation`.
 3. **DH.7 interoperability** — FHIR or HL7 exchange. Deliberately out of scope for a
    LAN SQLite product; the data model is frozen and a rewrite is not warranted.
 4. **DH.8 electronic signatures** — a signed assertion of who approved what,
