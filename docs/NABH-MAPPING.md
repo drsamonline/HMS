@@ -87,13 +87,15 @@ statement lacked; the specification is unchanged.
 These are not owned, dated or costed here. They are the gap between the mapping
 above and a complete assessment.
 
-1. **PSQ.1 incident reporting** — a register of incidents and near-misses, separate
-   from adverse drug events, with review and closure.
+1. ~~**PSQ.1 incident reporting**~~ — the register exists since B123: `Incident`
+   records an incident or near-miss (patient, staff or visitor) with its category,
+   severity, review status and closure date, and eight indicators read it. What is
+   still absent is the PSQ.1 **form and committee workflow**, not the data.
 2. **PSQ.3 organisational KPIs** — the 32 mandatory indicators plus the 18
    department-specific ones. The spine exists (`backend/app/core/indicators.py`):
-   twenty-one indicators are declared and computed. Coverage is assessed by family in
-   `docs/NABH-PSQ3.md` and served at `GET /api/v1/indicators/psq3`: three families
-   are fully reportable, four partly, four not at all. The enumeration itself is
+   twenty-nine indicators are declared and computed. Coverage is assessed by family in
+   `docs/NABH-PSQ3.md` and served at `GET /api/v1/indicators/psq3`: six families
+   are fully reportable, three partly, two not at all. The enumeration itself is
    blocked on the NABH standard document, which is not in this repository — see
    PSQ.3 below. The fourteenth is `patient_days` — the bed-day denominator every
    per-1,000-days rate divides by; the fifteenth to seventeenth are the device-day
@@ -101,8 +103,12 @@ above and a complete assessment.
    from the `DeviceDay` daily census; and the eighteenth to twentieth are the rates
    those denominators were counted for — `vap_rate`, `cauti_rate` and `bsi_rate`,
    dividing cases from the `InfectionEvent` surveillance register by device-days per
-   1,000; and the twenty-first is `hand_hygiene_compliance`, the percentage an audit
-   session recorded through `HandHygieneObservation`.
+   1,000; the twenty-first is `hand_hygiene_compliance`, the percentage an audit
+   session recorded through `HandHygieneObservation`; and the twenty-second to
+   twenty-ninth are the eight the incident register unlocked — `patient_falls`,
+   `pressure_ulcers` and `medication_errors` (rates per 1,000 bed-days), and
+   `sentinel_events`, `wrong_patient_events`, `look_alike_sound_alike`,
+   `needle_stick_injuries` and `staff_injury_reports` (counts).
 3. **DH.7 interoperability** — FHIR or HL7 exchange. Deliberately out of scope for a
    LAN SQLite product; the data model is frozen and a rewrite is not warranted.
 4. **DH.8 electronic signatures** — a signed assertion of who approved what,

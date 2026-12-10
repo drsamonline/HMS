@@ -127,10 +127,14 @@ def test_the_coverage_report_no_longer_calls_the_denominator_missing() -> None:
     from app.core.psq3 import PSQ3_FAMILIES
 
     families = {family.code: family for family in PSQ3_FAMILIES}
-    assert "patient_days" in families["patient_safety"].missing_data
     assert "no longer missing" in families["infection"].missing_data
-    # The registers really are still missing: the denominator is not the whole gap.
-    assert families["patient_safety"].data_held is False
+    # B123 supplied the register patient safety was waiting for, so the family no
+    # longer names a gap at all - and the bed-day denominator this batch added is
+    # what its falls and pressure-ulcer rates divide by.
+    assert families["patient_safety"].data_held is True
+    assert families["patient_safety"].missing_data is None
+    assert "patient_falls" in families["patient_safety"].served_by
+    # The infection family is still short of surgical site infection.
     assert families["infection"].data_held is False
 
 

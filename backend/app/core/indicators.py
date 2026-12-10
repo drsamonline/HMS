@@ -179,6 +179,102 @@ INDICATORS: tuple[Indicator, ...] = (
         group="safety",
     ),
     Indicator(
+        code="patient_falls",
+        name="Patient falls",
+        numerator=(
+            "Incidents registered in category `fall` against a patient, with the "
+            "incident date inside the period"
+        ),
+        denominator="Inpatient bed-days in the same period, per 1,000",
+        unit="per_1000_patient_days",
+        standard="NABH PSQ.3",
+        group="safety",
+    ),
+    Indicator(
+        code="pressure_ulcers",
+        name="Pressure ulcers",
+        numerator=(
+            "Incidents registered in category `pressure_ulcer` against a patient, with "
+            "the incident date inside the period"
+        ),
+        denominator="Inpatient bed-days in the same period, per 1,000",
+        unit="per_1000_patient_days",
+        standard="NABH PSQ.3",
+        group="safety",
+    ),
+    Indicator(
+        code="medication_errors",
+        name="Medication errors",
+        numerator=(
+            "Incidents registered in category `medication_error` against a patient, "
+            "with the incident date inside the period"
+        ),
+        denominator="Inpatient bed-days in the same period, per 1,000",
+        unit="per_1000_patient_days",
+        standard="NABH PSQ.3",
+        group="safety",
+    ),
+    Indicator(
+        code="sentinel_events",
+        name="Sentinel events",
+        numerator=(
+            "Incidents registered at severity `sentinel`, whoever they happened to, "
+            "with the incident date inside the period"
+        ),
+        denominator="count",
+        unit="incidents",
+        standard="NABH PSQ.3",
+        group="safety",
+    ),
+    Indicator(
+        code="wrong_patient_events",
+        name="Wrong-patient events",
+        numerator=(
+            "Incidents registered in category `wrong_patient`, with the incident date "
+            "inside the period"
+        ),
+        denominator="count",
+        unit="incidents",
+        standard="NABH PSQ.3",
+        group="safety",
+    ),
+    Indicator(
+        code="look_alike_sound_alike",
+        name="Look-alike sound-alike incidents",
+        numerator=(
+            "Incidents registered in category `look_alike_sound_alike`, with the "
+            "incident date inside the period"
+        ),
+        denominator="count",
+        unit="incidents",
+        standard="NABH PSQ.3",
+        group="safety",
+    ),
+    Indicator(
+        code="needle_stick_injuries",
+        name="Needle-stick and sharps injuries",
+        numerator=(
+            "Incidents registered in category `needle_stick` against a staff member, "
+            "with the incident date inside the period"
+        ),
+        denominator="count",
+        unit="incidents",
+        standard="NABH PSQ.3",
+        group="safety",
+    ),
+    Indicator(
+        code="staff_injury_reports",
+        name="Staff injury reports",
+        numerator=(
+            "Incidents registered against a staff member, in any category, with the "
+            "incident date inside the period"
+        ),
+        denominator="count",
+        unit="incidents",
+        standard="NABH PSQ.3",
+        group="safety",
+    ),
+    Indicator(
         code="prescriptions_per_visit",
         name="Prescriptions per visit",
         numerator="Prescriptions issued in the period",

@@ -34,6 +34,10 @@ def test_every_indicator_names_a_unit_and_a_group() -> None:
             "count", "visits", "admissions", "certificates", "percent", "ratio", "days",
             # B121: a rate per 1,000 device-days is not a percentage and not a count.
             "per_1000_device_days",
+            # B123: the same for a rate per 1,000 inpatient bed-days.
+            "per_1000_patient_days",
+            # B123: an incident is a thing the register counts, not a "count".
+            "incidents",
         }
         assert indicator.group in groups, f"{indicator.code} is in no declared group"
 

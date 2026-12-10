@@ -21,9 +21,9 @@ leaving a hospital to discover it.
 | | Count |
 |---|---|
 | Families PSQ.3 covers | 11 |
-| Families with **any** data in HHMS | 6 |
-| Families **fully** reportable today | 3 |
-| Live indicators serving them | 12 |
+| Families with **any** data in HHMS | 9 |
+| Families **fully** reportable today | 6 |
+| Live indicators serving them | 24 |
 
 ## The families
 
@@ -33,12 +33,12 @@ leaving a hospital to discover it.
 | Clinical process | Prescriptions per visit, investigations reported | **yes** | — |
 | Records and consent | Consent completeness, record completeness, certificate turnaround | partial | A consent register. Certificate issuance is recorded; the consent that should precede a procedure is not |
 | Inpatient activity | Admissions, bed occupancy, average length of stay | **yes** | — |
-| Medication safety | Medication errors, adverse drug events, look-alike sound-alike | partial | An incident register. The pharmacovigilance table records adverse events to products, which is **one indicator in this family, not the family** |
-| Patient safety incidents | Falls, pressure ulcers, sentinel events, wrong-patient events | **no** | A general incident register with severity, review and closure. The denominator a rate divides by is no longer missing: `patient_days` counts inpatient bed-days |
+| Medication safety | Medication errors, adverse drug events, look-alike sound-alike | **yes** | — |
+| Patient safety incidents | Falls, pressure ulcers, sentinel events, wrong-patient events | **yes** | — |
 | Healthcare-associated infection | SSI, VAP, CAUTI, bloodstream infection, hand hygiene | partial | SSI, which divides by procedures HHMS does not record. **VAP, CAUTI, bloodstream infection and hand hygiene compliance are reportable**: `InfectionEvent` is the surveillance register (site, organism, onset date) that supplies the numerator, `ventilator_days`, `catheter_days` and `central_line_days` count the device-day denominators from the `DeviceDay` daily census, and `HandHygieneObservation` counts the opportunities and compliant moments an audit session watched |
 | Clinical outcomes | Mortality, unplanned re-admission, return to theatre, DAMA | partial | Mortality and DAMA are computable since `Discharge.discharge_outcome` was added; **return to theatre** still needs a theatre list |
 | Patient experience | Satisfaction, complaints received and resolved | **no** | A feedback and complaints register |
-| Staff safety | Needle-stick and sharps injuries, staff injury reporting | **no** | A staff incident register, separate from patient incidents |
+| Staff safety | Needle-stick and sharps injuries, staff injury reporting | **yes** | — |
 | Theatre utilisation | Theatre utilisation, cancelled procedures | **no** | A theatre list with planned and actual times |
 
 ## A correction, and what it taught
@@ -133,6 +133,56 @@ because a register that was never opened reads as zero cases, the case count and
 exposure are reported separately — only the denominator can say whether a zero means
 anything.
 
+## The incident register: one table, three families (B123)
+
+Three PSQ.3 families were waiting on the same thing, and it was not three things. The
+roadmap below ranked "one table with patient or staff, category, severity, review and
+closure" second, cheapest-first, because **patient safety**, the rest of **medication
+safety** and **staff safety** all ask the same question about the same kind of record.
+
+`Incident` is that table: one row per recorded incident, with the day it happened, the
+day it was reported, who it happened to (`patient`, `staff`, `visitor`), the category,
+the severity, and where the review has got to (`open`, `under_review`, `closed` plus the
+day it closed).
+
+Five rules are constraints in the database, not conventions in a service:
+
+* **A category that is not an opinion is pinned to its person kind.** A fall is a
+  patient incident and a needle-stick is a staff injury; the register refuses the other
+  rather than storing it. `other` is the honest catch-all, and it pins nobody.
+* **A staff incident carries no admission**, so a staff injury is never divided by
+  patient bed-days.
+* **A report cannot precede the incident it reports.** Same-day is normal; a report
+  stamped earlier is a clock or a typo, and either way it is not a duration anybody can
+  report.
+* **Closed means closed on a date, and a date means closed.** An open review with a
+  closing date would let "days to closure" be computed for a review that has not
+  finished.
+* **The vocabularies are closed sets** — an unknown severity, category, person kind or
+  review status is refused by name.
+
+Eight indicators read it. Three are rates per 1,000 inpatient bed-days, because that is
+how PSQ.3 reports them and `patient_days` already counts the denominator:
+`patient_falls`, `pressure_ulcers`, `medication_errors`. Five are plain counts, because
+there is no denominator this product can count for them: `sentinel_events`,
+`wrong_patient_events`, `look_alike_sound_alike`, `needle_stick_injuries` and
+`staff_injury_reports` — a staff-day denominator does not exist here, and a rate over a
+denominator nobody counts is a number nobody can check.
+
+The rate holds the same three states as the infection rates: **no bed-days is `None`**
+(a hospital that recorded no inpatient day is not a hospital with no falls), **zero
+bed-days is `None` too**, and **a real `0.0` is reported**, because no fall over a
+denominator that exists is exactly the number the register is kept to produce.
+
+A count cannot prove the register was opened: a ward that recorded nothing and a ward
+that recorded no incidents both read zero. That is why the three rates divide by
+bed-days — the denominator says whether anybody was counted at all — and why the five
+counts are labelled as counts of what was recorded.
+
+What this does **not** unlock: return to theatre and theatre utilisation still need a
+theatre list, consent completeness needs a consent register, patient experience needs a
+complaints register, and surgical site infection still needs a procedure list.
+
 ## The zero that is not a zero
 
 An infection family with no surveillance register reports **nothing**, not zero. A
@@ -150,9 +200,9 @@ Ordered by cost, cheapest first.
 1. ~~**Discharge timestamp**~~ — done. The timestamp already existed on `Discharge`;
    what was added is the outcome, which unlocked mortality and DAMA. Length of stay
    and re-admission came free once the right table was read.
-2. **Incident register** — one table with patient or staff, category, severity,
-   review and closure. Unlocks three families: patient safety, staff safety and the
-   rest of medication safety.
+2. ~~**Incident register**~~ — done at B123. `Incident` is one table with patient or
+   staff, category, severity, review and closure, and it unlocked three families at
+   once: patient safety, staff safety and the rest of medication safety.
 3. **Consent register** — one table linked to procedure. Unlocks records and consent.
 4. **Feedback and complaints register** — one table. Unlocks patient experience.
 5. ~~**Infection surveillance**~~ — done. The **device-day census** it needed is in
@@ -165,8 +215,8 @@ Ordered by cost, cheapest first.
 
 ## What this means for a sales conversation
 
-A hospital can be told, today and without exaggeration: HHMS produces ten indicators
-across three complete PSQ.3 families, counts the bed-days every safety rate divides
-by, and tells you honestly which of the remaining eight it cannot yet support and
-why. That is a better position than a dashboard of
+A hospital can be told, today and without exaggeration: HHMS produces twenty-four
+indicators across six complete PSQ.3 families, counts the bed-days every safety rate
+divides by, and tells you honestly which of the remaining five it cannot yet support
+and why. That is a better position than a dashboard of
 32 numbers whose definitions nobody can check.

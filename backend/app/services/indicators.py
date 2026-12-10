@@ -28,6 +28,7 @@ from app.models.device_day import DeviceDay
 from app.models.discharge import Discharge
 from app.models.followup import FollowUp
 from app.models.hand_hygiene_observation import HandHygieneObservation
+from app.models.incident import Incident
 from app.models.infection_event import InfectionEvent
 from app.models.investigation import Investigation
 from app.models.investigation_result import InvestigationResult
@@ -358,6 +359,162 @@ async def bsi_rate(db: AsyncSession, start: datetime, end: datetime) -> float | 
     return await _infection_rate(db, start, end, "bsi")
 
 
+def count_incidents(
+    rows: list[tuple[datetime, str, str, str]],
+    start: datetime,
+    end: datetime,
+    *,
+    category: str | None = None,
+    severity: str | None = None,
+    person_kind: str | None = None,
+) -> int:
+    """Incidents recorded inside ``[start, end)`` that match a filter.
+
+    ``rows`` is one tuple per register row - the incident date, the category, the
+    severity and who it happened to. Filters left as ``None`` are not applied, so a
+    caller counts one category, one severity, one person kind, or any combination.
+
+    This counts what was **recorded**. A register nobody opened reads as zero and this
+    function cannot tell that apart from a month with no incidents - which is why the
+    three rates divide by bed-days (a denominator that says whether anybody was
+    counted at all) and why the plain counts are reported as counts, not as rates.
+    """
+
+    if end <= start:
+        return 0
+    return sum(
+        1
+        for occurred, row_category, row_severity, row_person_kind in rows
+        if start <= _as_aware(occurred, start) < end
+        and (category is None or row_category == category)
+        and (severity is None or row_severity == severity)
+        and (person_kind is None or row_person_kind == person_kind)
+    )
+
+
+async def _incidents(
+    db: AsyncSession,
+    start: datetime,
+    end: datetime,
+    *,
+    category: str | None = None,
+    severity: str | None = None,
+    person_kind: str | None = None,
+) -> int:
+    """One filtered count, read from the incident register."""
+
+    if end <= start:
+        return 0
+    statement = select(
+        Incident.occurred_at, Incident.category, Incident.severity, Incident.person_kind
+    ).where(Incident.occurred_at >= start, Incident.occurred_at < end)
+    if category is not None:
+        statement = statement.where(Incident.category == category)
+    if severity is not None:
+        statement = statement.where(Incident.severity == severity)
+    if person_kind is not None:
+        statement = statement.where(Incident.person_kind == person_kind)
+    rows = await db.execute(statement)
+    return count_incidents(
+        [tuple(row) for row in rows.all()],
+        start,
+        end,
+        category=category,
+        severity=severity,
+        person_kind=person_kind,
+    )
+
+
+def incident_rate(cases: int, days: float | None) -> float | None:
+    """Incidents per 1,000 patient bed-days, or ``None`` when there is nothing to divide by.
+
+    The same three states the infection rates hold to:
+
+    * **No bed-days is ``None``.** ``patient_days`` is ``None`` when no episode was
+      ever admitted or the period is inverted; a hospital that recorded no inpatient
+      day is not a hospital with no falls.
+    * **Zero bed-days is ``None`` too.** Nobody in a bed is no exposure, and ``0.0``
+      would read as a perfect ward rather than an empty one.
+    * **A real zero is ``0.0``.** No incident over a denominator that exists is
+      exactly the number a hospital wants to see, and suppressing it would hide the
+      one result the register exists to make visible.
+    """
+
+    if days is None or days <= 0:
+        return None
+    return round(1000 * cases / days, 2)
+
+
+async def _incident_rate(
+    db: AsyncSession,
+    start: datetime,
+    end: datetime,
+    *,
+    category: str,
+    person_kind: str = "patient",
+) -> float | None:
+    """One category's incidents over the bed-days they are reported per 1,000 of."""
+
+    cases = await _incidents(
+        db, start, end, category=category, person_kind=person_kind
+    )
+    return incident_rate(cases, await patient_days(db, start, end))
+
+
+async def patient_falls(db: AsyncSession, start: datetime, end: datetime) -> float | None:
+    """Patient falls, per 1,000 inpatient bed-days."""
+
+    return await _incident_rate(db, start, end, category="fall")
+
+
+async def pressure_ulcers(db: AsyncSession, start: datetime, end: datetime) -> float | None:
+    """Pressure ulcers recorded in the period, per 1,000 inpatient bed-days."""
+
+    return await _incident_rate(db, start, end, category="pressure_ulcer")
+
+
+async def medication_errors(db: AsyncSession, start: datetime, end: datetime) -> float | None:
+    """Medication errors recorded in the period, per 1,000 inpatient bed-days."""
+
+    return await _incident_rate(db, start, end, category="medication_error")
+
+
+async def sentinel_events(db: AsyncSession, start: datetime, end: datetime) -> int:
+    """Incidents registered at severity ``sentinel``, whoever they happened to."""
+
+    return await _incidents(db, start, end, severity="sentinel")
+
+
+async def wrong_patient_events(db: AsyncSession, start: datetime, end: datetime) -> int:
+    """Incidents recorded in category ``wrong_patient``."""
+
+    return await _incidents(db, start, end, category="wrong_patient")
+
+
+async def look_alike_sound_alike(db: AsyncSession, start: datetime, end: datetime) -> int:
+    """Look-alike/sound-alike medicine confusions recorded in the period."""
+
+    return await _incidents(db, start, end, category="look_alike_sound_alike")
+
+
+async def needle_stick_injuries(db: AsyncSession, start: datetime, end: datetime) -> int:
+    """Needle-stick and sharps injuries recorded against a staff member."""
+
+    return await _incidents(
+        db, start, end, category="needle_stick", person_kind="staff"
+    )
+
+
+async def staff_injury_reports(db: AsyncSession, start: datetime, end: datetime) -> int:
+    """Every incident recorded against a staff member, in any category.
+
+    A count, not a rate: this product keeps no staff-day denominator, and a rate over
+    a denominator nobody counts is a number nobody can check.
+    """
+
+    return await _incidents(db, start, end, person_kind="staff")
+
+
 async def prescriptions_per_visit(db: AsyncSession, start: datetime, end: datetime) -> float | None:
     prescriptions = await _count(
         db, Prescription, start, end, Prescription.prescription_datetime
@@ -585,6 +742,14 @@ COMPUTERS = {
     "cauti_rate": cauti_rate,
     "bsi_rate": bsi_rate,
     "hand_hygiene_compliance": hand_hygiene_compliance,
+    "patient_falls": patient_falls,
+    "pressure_ulcers": pressure_ulcers,
+    "medication_errors": medication_errors,
+    "sentinel_events": sentinel_events,
+    "wrong_patient_events": wrong_patient_events,
+    "look_alike_sound_alike": look_alike_sound_alike,
+    "needle_stick_injuries": needle_stick_injuries,
+    "staff_injury_reports": staff_injury_reports,
     "prescriptions_per_visit": prescriptions_per_visit,
     "adverse_events_reported": adverse_events_reported,
     "certificates_issued": certificates_issued,
@@ -676,6 +841,16 @@ __all__ = [
     "device_days_from_census",
     "device_associated_rate",
     "count_infection_cases",
+    "count_incidents",
+    "incident_rate",
+    "patient_falls",
+    "pressure_ulcers",
+    "medication_errors",
+    "sentinel_events",
+    "wrong_patient_events",
+    "look_alike_sound_alike",
+    "needle_stick_injuries",
+    "staff_injury_reports",
     "INFECTION_RATES",
     "vap_rate",
     "cauti_rate",

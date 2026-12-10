@@ -71,23 +71,20 @@ PSQ3_FAMILIES: tuple[Psq3Family, ...] = (
         code="medication_safety",
         name="Medication safety",
         indicators=("medication errors", "adverse drug events", "look-alike sound-alike incidents"),
-        data_held=False,
-        missing_data=(
-            "An incident register. The pharmacovigilance table records adverse events "
-            "to products, which is one indicator in this family, not the family."
+        data_held=True,
+        missing_data=None,
+        served_by=(
+            "medication_errors", "adverse_events_reported", "look_alike_sound_alike",
         ),
-        served_by=("adverse_events_reported",),
     ),
     Psq3Family(
         code="patient_safety",
         name="Patient safety incidents",
         indicators=("patient falls", "pressure ulcers", "sentinel events", "wrong-patient events"),
-        data_held=False,
-        missing_data=(
-            "A general incident register with severity, review and closure. The "
-            "denominator a falls or pressure-ulcer rate divides by is no longer "
-            "missing: `patient_days` counts inpatient bed-days from the admission "
-            "and discharge records."
+        data_held=True,
+        missing_data=None,
+        served_by=(
+            "patient_falls", "pressure_ulcers", "sentinel_events", "wrong_patient_events",
         ),
     ),
     Psq3Family(
@@ -137,8 +134,9 @@ PSQ3_FAMILIES: tuple[Psq3Family, ...] = (
         code="staff_safety",
         name="Staff safety",
         indicators=("needle-stick and sharps injuries", "staff injury reporting"),
-        data_held=False,
-        missing_data="A staff incident register, separate from patient incidents.",
+        data_held=True,
+        missing_data=None,
+        served_by=("needle_stick_injuries", "staff_injury_reports"),
     ),
     Psq3Family(
         code="records",

@@ -25,6 +25,13 @@ from .department import Department
 from .department_service import DepartmentService
 from .device_day import DeviceDay
 from .hand_hygiene_observation import HAND_HYGIENE_SHIFTS, HandHygieneObservation
+from .incident import (
+    INCIDENT_CATEGORIES,
+    INCIDENT_PERSON_KINDS,
+    INCIDENT_REVIEW_STATUSES,
+    INCIDENT_SEVERITIES,
+    Incident,
+)
 from .infection_event import INFECTION_SITE_DEVICES, InfectionEvent
 from .diagnosis import Diagnosis
 from .designation import Designation
