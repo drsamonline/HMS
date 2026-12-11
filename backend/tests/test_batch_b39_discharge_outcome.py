@@ -142,10 +142,11 @@ def test_the_endpoint_serves_every_declared_indicator(isolated) -> None:
         rows = client.get("/api/v1/indicators", headers=auth_headers()).json()
 
     # Fourteen at B39; three device-day denominators joined the spine at B120, three
-    # device-associated infection rates at B121, hand hygiene compliance at B122, and
-    # the eight indicators the incident register unlocked at B123.
+    # device-associated infection rates at B121, hand hygiene compliance at B122, the
+    # eight indicators the incident register unlocked at B123, and the three the
+    # consent register unlocked at B124.
     from app.core.indicators import INDICATORS
 
-    assert len(rows) == len(INDICATORS) == 29
+    assert len(rows) == len(INDICATORS) == 32
     outcomes = [row for row in rows if row["group"] == "outcomes"]
     assert len(outcomes) == 3

@@ -38,6 +38,8 @@ def test_every_indicator_names_a_unit_and_a_group() -> None:
             "per_1000_patient_days",
             # B123: an incident is a thing the register counts, not a "count".
             "incidents",
+            # B124: so is a consent - the register counts decisions, not records.
+            "consents",
         }
         assert indicator.group in groups, f"{indicator.code} is in no declared group"
 

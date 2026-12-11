@@ -144,10 +144,20 @@ PSQ3_FAMILIES: tuple[Psq3Family, ...] = (
         indicators=("consent completeness", "medical record completeness", "certificate turnaround"),
         data_held=False,
         missing_data=(
-            "A consent register. Certificate issuance is recorded (NCH 7(1)), but not "
-            "the consent that should precede a procedure."
+            "Medical record completeness (no per-record completeness check exists) and "
+            "certificate turnaround (issuance is counted, not timed). The consent "
+            "register itself is no longer missing: `Consent` records one row per "
+            "decision - patient, episode, type, status, date, who took it and the "
+            "witness - so `consent_coverage_inpatient` reports the share of "
+            "discharged episodes with a consent on file, and refusals and withdrawals "
+            "are counted rather than lost. Consent completeness in the NABH sense "
+            "divides by procedures, and HHMS keeps no procedure master: a procedure "
+            "consent carries the procedure in the consenting clinician's words."
         ),
-        served_by=("certificates_issued",),
+        served_by=(
+            "certificates_issued", "consent_coverage_inpatient", "consents_recorded",
+            "consent_refusals",
+        ),
     ),
     Psq3Family(
         code="utilisation",

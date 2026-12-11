@@ -23,7 +23,7 @@ leaving a hospital to discover it.
 | Families PSQ.3 covers | 11 |
 | Families with **any** data in HHMS | 9 |
 | Families **fully** reportable today | 6 |
-| Live indicators serving them | 24 |
+| Live indicators serving them | 27 |
 
 ## The families
 
@@ -31,7 +31,7 @@ leaving a hospital to discover it.
 |---|---|---|---|
 | Access and outpatient activity | OPD footfall, new to follow-up, referral rate | **yes** | — |
 | Clinical process | Prescriptions per visit, investigations reported | **yes** | — |
-| Records and consent | Consent completeness, record completeness, certificate turnaround | partial | A consent register. Certificate issuance is recorded; the consent that should precede a procedure is not |
+| Records and consent | Consent completeness, record completeness, certificate turnaround | partial | Medical record completeness and certificate turnaround. The consent register is in (`Consent`, B124): consent on file per discharged episode, and refusals and withdrawals are counted. Consent completeness in the NABH sense divides by procedures, and HHMS keeps no procedure master |
 | Inpatient activity | Admissions, bed occupancy, average length of stay | **yes** | — |
 | Medication safety | Medication errors, adverse drug events, look-alike sound-alike | **yes** | — |
 | Patient safety incidents | Falls, pressure ulcers, sentinel events, wrong-patient events | **yes** | — |
@@ -183,6 +183,48 @@ What this does **not** unlock: return to theatre and theatre utilisation still n
 theatre list, consent completeness needs a consent register, patient experience needs a
 complaints register, and surgical site infection still needs a procedure list.
 
+## The consent register: a decision, not a form (B124)
+
+The "Records and consent" family was short of exactly one thing, and it was the one
+`docs/NABH-PSQ3.md` ranked third: certificate issuance was already recorded, but not
+the consent that should precede a procedure.
+
+`Consent` is that register — one row per decision, saying which patient it was for,
+which episode it belongs to (an admission **or** a visit, never neither and never both),
+what it authorised, whether it was obtained, refused or withdrawn, when, who took it
+and who witnessed it.
+
+Five rules are database constraints, not conventions:
+
+* **Exactly one episode.** A consent authorises something for somebody at a time. With
+  no episode it cannot be checked against a discharge; with both it cannot say which
+  one it covered.
+* **A procedure consent names the procedure.** HHMS keeps no procedure master — that is
+  the theatre-list gap, recorded separately — so the name is the consenting clinician's
+  own words. A weaker denominator than a coded one, and named as such rather than
+  implied away.
+* **HIV testing and research consents carry a witness.** The two types where Indian
+  practice expects a witness to the consent itself. A blank witness on a procedure
+  consent is a fact the register records, not a row it refuses.
+* **Withdrawn means withdrawn on a date, and a date means withdrawn.** A withdrawn
+  consent with no day would count as live forever.
+* **A withdrawal cannot precede the consent it withdraws**, and the vocabularies are
+  closed sets.
+
+Three indicators read it. `consent_coverage_inpatient` is the share of inpatient
+episodes discharged in the period with at least one consent on file, in **any** status —
+a refused consent is a documented decision, and the register's job is the record, not
+the answer. It holds the same three states as every other rate here: **no discharged
+episodes is `None`** (a month with no discharge is not a month in which nobody
+consented), **episodes with no consent at all is a real `0.0`** (the figure a records
+audit exists to surface), and a cancelled discharge is not an episode at all.
+`consents_recorded` and `consent_refusals` are counts, labelled as counts, because the
+coverage figure is the one that says whether the register was opened.
+
+What the family still cannot report: **medical record completeness** (there is no
+per-record completeness check) and **certificate turnaround** (issuance is counted, not
+timed). Both are named in `app/core/psq3.py` rather than glossed.
+
 ## The zero that is not a zero
 
 An infection family with no surveillance register reports **nothing**, not zero. A
@@ -203,7 +245,14 @@ Ordered by cost, cheapest first.
 2. ~~**Incident register**~~ — done at B123. `Incident` is one table with patient or
    staff, category, severity, review and closure, and it unlocked three families at
    once: patient safety, staff safety and the rest of medication safety.
-3. **Consent register** — one table linked to procedure. Unlocks records and consent.
+3. ~~**Consent register**~~ — done at B124. `Consent` is one row per decision: which
+   patient, which episode, what it authorised, whether it was obtained, refused or
+   withdrawn, when, who took it and who witnessed it. It moves the records and consent
+   family from "no consent is recorded anywhere" to "consent on file per discharged
+   episode, and every refusal and withdrawal counted". What it does **not** close:
+   consent completeness in the NABH sense divides by procedures, and this product keeps
+   no procedure master, so a procedure consent carries the procedure in the consenting
+   clinician's words.
 4. **Feedback and complaints register** — one table. Unlocks patient experience.
 5. ~~**Infection surveillance**~~ — done. The **device-day census** it needed is in
    (`DeviceDay` → `ventilator_days`, `catheter_days`, `central_line_days`), patient days
@@ -215,7 +264,7 @@ Ordered by cost, cheapest first.
 
 ## What this means for a sales conversation
 
-A hospital can be told, today and without exaggeration: HHMS produces twenty-four
+A hospital can be told, today and without exaggeration: HHMS produces twenty-seven
 indicators across six complete PSQ.3 families, counts the bed-days every safety rate
 divides by, and tells you honestly which of the remaining five it cannot yet support
 and why. That is a better position than a dashboard of

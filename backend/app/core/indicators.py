@@ -275,6 +275,43 @@ INDICATORS: tuple[Indicator, ...] = (
         group="safety",
     ),
     Indicator(
+        code="consent_coverage_inpatient",
+        name="Consent on file for discharged inpatient episodes",
+        numerator=(
+            "Inpatient episodes discharged in the period that carry at least one "
+            "consent row against the admission, whatever its status"
+        ),
+        denominator=(
+            "Inpatient episodes discharged in the period, as a percentage - every "
+            "episode is assumed to need a consent, so a low figure is a prompt to "
+            "check the record, not a verdict on the care"
+        ),
+        unit="percent",
+        standard="NABH PSQ.3",
+        group="records",
+    ),
+    Indicator(
+        code="consents_recorded",
+        name="Consents recorded",
+        numerator="Consent rows recorded in the period, in any status",
+        denominator="count",
+        unit="consents",
+        standard="NABH PSQ.3",
+        group="records",
+    ),
+    Indicator(
+        code="consent_refusals",
+        name="Consents refused or withdrawn",
+        numerator=(
+            "Consent rows recorded in the period whose status is `refused` or "
+            "`withdrawn`"
+        ),
+        denominator="count",
+        unit="consents",
+        standard="NABH PSQ.3",
+        group="records",
+    ),
+    Indicator(
         code="prescriptions_per_visit",
         name="Prescriptions per visit",
         numerator="Prescriptions issued in the period",

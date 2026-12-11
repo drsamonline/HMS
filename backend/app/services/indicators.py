@@ -24,6 +24,7 @@ from app.core.indicators import BY_CODE, INDICATORS
 from app.models.admission import Admission
 from app.models.adverse_event import AdverseEvent
 from app.models.bed import Bed
+from app.models.consent import Consent
 from app.models.device_day import DeviceDay
 from app.models.discharge import Discharge
 from app.models.followup import FollowUp
@@ -729,6 +730,122 @@ async def hand_hygiene_compliance(
     )
 
 
+def consent_coverage(
+    episodes: list[int], consented: list[int] | set[int]
+) -> float | None:
+    """Share of discharged inpatient episodes with a consent on file, or ``None``.
+
+    ``episodes`` is one admission id per episode discharged in the period, and
+    ``consented`` the admissions that carry at least one consent row.
+
+    Three statements that must not print the same number:
+
+    * **No episodes is ``None``.** A month with no discharge is not a month in which
+      nobody consented; there is no denominator to divide.
+    * **Episodes with no consent at all is ``0.0``.** Every episode discharged and not
+      one consent on file is the figure a records audit exists to surface.
+    * **A real share is reported**, rounded, and it counts a consent in *any* status -
+      a refused consent is a documented decision, and the register's job is the record,
+      not the answer.
+
+    An inverted period is ``None``: there is no window to measure.
+    """
+
+    if not episodes:
+        return None
+    consented_ids = set(consented)
+    covered = sum(1 for episode in episodes if episode in consented_ids)
+    return round(100 * covered / len(episodes), 2)
+
+
+async def consent_coverage_inpatient(
+    db: AsyncSession, start: datetime, end: datetime
+) -> float | None:
+    """Consent coverage for the inpatient episodes discharged in the period."""
+
+    if end <= start:
+        return None
+    rows = await db.execute(
+        select(Discharge.admission_id).where(
+            Discharge.discharge_datetime >= start,
+            Discharge.discharge_datetime < end,
+            Discharge.discharge_status == "discharged",
+        )
+    )
+    episodes = [admission_id for (admission_id,) in rows.all()]
+    if not episodes:
+        return None
+    consents = await db.execute(
+        select(Consent.admission_id)
+        .where(Consent.admission_id.in_(episodes))
+        .distinct()
+    )
+    return consent_coverage(episodes, [admission_id for (admission_id,) in consents.all()])
+
+
+def count_consents(
+    rows: list[tuple[datetime, str]],
+    start: datetime,
+    end: datetime,
+    *,
+    statuses: tuple[str, ...] | None = None,
+) -> int:
+    """Consent rows recorded inside ``[start, end)``, optionally of some statuses.
+
+    ``rows`` is one pair per register row - when the decision was recorded and its
+    status. This counts what was **recorded**: a register nobody opened reads as zero,
+    which is why the coverage indicator divides by discharges rather than standing
+    alone as a count.
+    """
+
+    if end <= start:
+        return 0
+    return sum(
+        1
+        for consent_at, status in rows
+        if start <= _as_aware(consent_at, start) < end
+        and (statuses is None or status in statuses)
+    )
+
+
+async def _consents(
+    db: AsyncSession,
+    start: datetime,
+    end: datetime,
+    *,
+    statuses: tuple[str, ...] | None = None,
+) -> int:
+    """One filtered count, read from the consent register."""
+
+    if end <= start:
+        return 0
+    statement = select(Consent.consent_at, Consent.status).where(
+        Consent.consent_at >= start, Consent.consent_at < end
+    )
+    if statuses is not None:
+        statement = statement.where(Consent.status.in_(statuses))
+    rows = await db.execute(statement)
+    return count_consents([tuple(row) for row in rows.all()], start, end, statuses=statuses)
+
+
+async def consents_recorded(db: AsyncSession, start: datetime, end: datetime) -> int:
+    """Every consent row recorded in the period, in any status."""
+
+    return await _consents(db, start, end)
+
+
+async def consent_refusals(db: AsyncSession, start: datetime, end: datetime) -> int:
+    """Consents refused, or given and later withdrawn, in the period.
+
+    A refusal and a withdrawal are different decisions and the same fact for this
+    indicator: neither is a consent the hospital may rely on. The register keeps them
+    apart, and the counts can be split later without a schema change.
+    """
+
+    return await _consents(db, start, end, statuses=("refused", "withdrawn"))
+
+
+
 COMPUTERS = {
     "opd_footfall": opd_footfall,
     "new_vs_followup": new_vs_followup,
@@ -742,6 +859,9 @@ COMPUTERS = {
     "cauti_rate": cauti_rate,
     "bsi_rate": bsi_rate,
     "hand_hygiene_compliance": hand_hygiene_compliance,
+    "consent_coverage_inpatient": consent_coverage_inpatient,
+    "consents_recorded": consents_recorded,
+    "consent_refusals": consent_refusals,
     "patient_falls": patient_falls,
     "pressure_ulcers": pressure_ulcers,
     "medication_errors": medication_errors,
@@ -841,6 +961,11 @@ __all__ = [
     "device_days_from_census",
     "device_associated_rate",
     "count_infection_cases",
+    "consent_coverage",
+    "consent_coverage_inpatient",
+    "consents_recorded",
+    "consent_refusals",
+    "count_consents",
     "count_incidents",
     "incident_rate",
     "patient_falls",
