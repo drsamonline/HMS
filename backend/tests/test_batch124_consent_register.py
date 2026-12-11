@@ -539,7 +539,8 @@ def test_the_migration_is_the_new_head() -> None:
 def test_the_spine_carries_the_three_consent_indicators() -> None:
     from app.core.indicators import BY_CODE, INDICATORS
 
-    assert len(INDICATORS) == 32
+    # 32 when this batch landed; B125's feedback register added four more.
+    assert len(INDICATORS) == 36
     for code in (
         "consent_coverage_inpatient",
         "consents_recorded",

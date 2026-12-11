@@ -40,6 +40,10 @@ def test_every_indicator_names_a_unit_and_a_group() -> None:
             "incidents",
             # B124: so is a consent - the register counts decisions, not records.
             "consents",
+            # B125: so is a complaint, and a satisfaction score is a mean out of
+            # five, which is neither a percentage nor a count.
+            "complaints",
+            "score",
         }
         assert indicator.group in groups, f"{indicator.code} is in no declared group"
 

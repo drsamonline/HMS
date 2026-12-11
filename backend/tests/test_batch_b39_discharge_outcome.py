@@ -143,10 +143,11 @@ def test_the_endpoint_serves_every_declared_indicator(isolated) -> None:
 
     # Fourteen at B39; three device-day denominators joined the spine at B120, three
     # device-associated infection rates at B121, hand hygiene compliance at B122, the
-    # eight indicators the incident register unlocked at B123, and the three the
-    # consent register unlocked at B124.
+    # eight indicators the incident register unlocked at B123, the three the
+    # consent register unlocked at B124, and the four the feedback register unlocked
+    # at B125.
     from app.core.indicators import INDICATORS
 
-    assert len(rows) == len(INDICATORS) == 32
+    assert len(rows) == len(INDICATORS) == 36
     outcomes = [row for row in rows if row["group"] == "outcomes"]
     assert len(outcomes) == 3

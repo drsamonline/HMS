@@ -312,6 +312,59 @@ INDICATORS: tuple[Indicator, ...] = (
         group="records",
     ),
     Indicator(
+        code="patient_satisfaction",
+        name="Patient satisfaction",
+        numerator=(
+            "The mean rating, one to five, of the feedback rows received in the "
+            "period that carried a rating"
+        ),
+        denominator=(
+            "the rows that carried one, as an average - not the rows received, "
+            "because most complaints arrive unrated and averaging them as zero would "
+            "report a satisfaction nobody gave"
+        ),
+        unit="score",
+        standard="NABH PSQ.3",
+        group="experience",
+    ),
+    Indicator(
+        code="complaints_received",
+        name="Complaints received",
+        numerator=(
+            "Feedback rows of type `complaint` received in the period, in any status"
+        ),
+        denominator="count",
+        unit="complaints",
+        standard="NABH PSQ.3",
+        group="experience",
+    ),
+    Indicator(
+        code="complaints_resolved",
+        name="Complaints resolved",
+        numerator=(
+            "Feedback rows of type `complaint` whose resolution date falls inside the "
+            "period, whenever they were received"
+        ),
+        denominator="count",
+        unit="complaints",
+        standard="NABH PSQ.3",
+        group="experience",
+    ),
+    Indicator(
+        code="complaint_resolution_rate",
+        name="Complaints resolved against complaints received",
+        numerator="Complaints resolved in the period, as `complaints_resolved` counts them",
+        denominator=(
+            "Complaints received in the period, as `complaints_received` counts them, "
+            "as a percentage - the two halves are counted over different events, so a "
+            "month that clears a backlog can read above 100, and both counts are "
+            "reported beside it for exactly that reason"
+        ),
+        unit="percent",
+        standard="NABH PSQ.3",
+        group="experience",
+    ),
+    Indicator(
         code="prescriptions_per_visit",
         name="Prescriptions per visit",
         numerator="Prescriptions issued in the period",
@@ -404,6 +457,9 @@ GROUPS: tuple[tuple[str, str], ...] = (
     ("outcomes", "Outcomes"),
     ("safety", "Safety and reporting"),
     ("records", "Records"),
+    # B125: the feedback register is the first indicator in this group - it was
+    # declared by PSQ.3 from the start, with nothing behind it until now.
+    ("experience", "Patient experience"),
 )
 
 __all__ = ["BY_CODE", "GROUPS", "INDICATORS", "Indicator"]

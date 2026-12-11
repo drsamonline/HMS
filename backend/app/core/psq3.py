@@ -127,8 +127,12 @@ PSQ3_FAMILIES: tuple[Psq3Family, ...] = (
         code="experience",
         name="Patient experience",
         indicators=("patient satisfaction", "complaints received and resolved"),
-        data_held=False,
-        missing_data="A feedback and complaints register.",
+        data_held=True,
+        missing_data=None,
+        served_by=(
+            "patient_satisfaction", "complaints_received", "complaints_resolved",
+            "complaint_resolution_rate",
+        ),
     ),
     Psq3Family(
         code="staff_safety",

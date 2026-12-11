@@ -27,6 +27,7 @@ from app.models.bed import Bed
 from app.models.consent import Consent
 from app.models.device_day import DeviceDay
 from app.models.discharge import Discharge
+from app.models.feedback import Feedback
 from app.models.followup import FollowUp
 from app.models.hand_hygiene_observation import HandHygieneObservation
 from app.models.incident import Incident
@@ -845,6 +846,145 @@ async def consent_refusals(db: AsyncSession, start: datetime, end: datetime) -> 
     return await _consents(db, start, end, statuses=("refused", "withdrawn"))
 
 
+def satisfaction_mean(ratings: list[int]) -> float | None:
+    """The mean rating, or ``None`` when nobody rated anything.
+
+    One number, and the count it averaged is reported beside it by the catalogue:
+
+    * **No ratings is ``None``.** A register nobody rated is not a ward that scored
+      zero; there is nothing to average.
+    * **A mean over the rows that carried a rating**, rounded. Complaints that arrived
+      unrated are not zeros and are not averaged as zeros - that would report a
+      dissatisfaction nobody expressed.
+    """
+
+    if not ratings:
+        return None
+    return round(sum(ratings) / len(ratings), 2)
+
+
+def count_feedback(
+    rows: list[tuple[datetime, str]],
+    start: datetime,
+    end: datetime,
+    *,
+    types: tuple[str, ...] | None = None,
+) -> int:
+    """Feedback rows received inside ``[start, end)``, optionally of some types.
+
+    ``rows`` is one pair per register row - when it was received and what kind it was.
+    This counts what was **recorded**: a register nobody opened reads as zero, which is
+    why the satisfaction figure reports the number of ratings it averaged.
+    """
+
+    if end <= start:
+        return 0
+    return sum(
+        1
+        for received_at, feedback_type in rows
+        if start <= _as_aware(received_at, start) < end
+        and (types is None or feedback_type in types)
+    )
+
+
+def count_resolutions(rows: list[datetime], start: datetime, end: datetime) -> int:
+    """Complaint resolutions dated inside ``[start, end)``.
+
+    A resolution is counted in the month it was closed, not the month the complaint
+    arrived - the work happened when it was closed. A complaint closed outside the
+    period is not this month's resolution.
+    """
+
+    if end <= start:
+        return 0
+    return sum(1 for resolved_at in rows if start <= _as_aware(resolved_at, start) < end)
+
+
+def resolution_rate(received: int, resolved: int) -> float | None:
+    """Complaints resolved against complaints received, as a percentage, or ``None``.
+
+    * **No complaints received is ``None``.** A month nobody complained in is not a
+      month in which nothing was resolved; there is no denominator to divide.
+    * **A real share is reported**, rounded - and it can read above 100, because the
+      two halves are counted over different events: a month that clears a backlog
+      closes complaints received in earlier months. Both counts are reported beside
+      the rate for exactly that reason, and this is not a defect to be smoothed away.
+    """
+
+    if received <= 0:
+        return None
+    return round(100 * resolved / received, 2)
+
+
+async def patient_satisfaction(
+    db: AsyncSession, start: datetime, end: datetime
+) -> float | None:
+    """The mean rating of the feedback received in the period, out of five."""
+
+    if end <= start:
+        return None
+    rows = await db.execute(
+        select(Feedback.rating).where(
+            Feedback.received_at >= start,
+            Feedback.received_at < end,
+            Feedback.rating.is_not(None),
+        )
+    )
+    return satisfaction_mean([rating for (rating,) in rows.all()])
+
+
+async def _feedback(
+    db: AsyncSession,
+    start: datetime,
+    end: datetime,
+    *,
+    types: tuple[str, ...] | None = None,
+) -> int:
+    """One filtered count, read from the feedback register."""
+
+    if end <= start:
+        return 0
+    statement = select(Feedback.received_at, Feedback.feedback_type).where(
+        Feedback.received_at >= start, Feedback.received_at < end
+    )
+    if types is not None:
+        statement = statement.where(Feedback.feedback_type.in_(types))
+    rows = await db.execute(statement)
+    return count_feedback([tuple(row) for row in rows.all()], start, end, types=types)
+
+
+async def complaints_received(db: AsyncSession, start: datetime, end: datetime) -> int:
+    """Every complaint received in the period, in any status."""
+
+    return await _feedback(db, start, end, types=("complaint",))
+
+
+async def complaints_resolved(db: AsyncSession, start: datetime, end: datetime) -> int:
+    """Every complaint resolved in the period, whenever it was received."""
+
+    if end <= start:
+        return 0
+    rows = await db.execute(
+        select(Feedback.resolved_at).where(
+            Feedback.feedback_type == "complaint",
+            Feedback.resolved_at.is_not(None),
+        )
+    )
+    return count_resolutions([resolved_at for (resolved_at,) in rows.all()], start, end)
+
+
+async def complaint_resolution_rate(
+    db: AsyncSession, start: datetime, end: datetime
+) -> float | None:
+    """Complaints resolved in the period against complaints received in it."""
+
+    if end <= start:
+        return None
+    received = await complaints_received(db, start, end)
+    resolved = await complaints_resolved(db, start, end)
+    return resolution_rate(received, resolved)
+
+
 
 COMPUTERS = {
     "opd_footfall": opd_footfall,
@@ -862,6 +1002,10 @@ COMPUTERS = {
     "consent_coverage_inpatient": consent_coverage_inpatient,
     "consents_recorded": consents_recorded,
     "consent_refusals": consent_refusals,
+    "patient_satisfaction": patient_satisfaction,
+    "complaints_received": complaints_received,
+    "complaints_resolved": complaints_resolved,
+    "complaint_resolution_rate": complaint_resolution_rate,
     "patient_falls": patient_falls,
     "pressure_ulcers": pressure_ulcers,
     "medication_errors": medication_errors,
@@ -966,6 +1110,14 @@ __all__ = [
     "consents_recorded",
     "consent_refusals",
     "count_consents",
+    "satisfaction_mean",
+    "count_feedback",
+    "count_resolutions",
+    "resolution_rate",
+    "patient_satisfaction",
+    "complaints_received",
+    "complaints_resolved",
+    "complaint_resolution_rate",
     "count_incidents",
     "incident_rate",
     "patient_falls",

@@ -427,6 +427,7 @@ it. A report that quietly covers two of three duties reads as a clean bill of he
 | B122 | 2026-12-10 | straight to `main` | 19 tests | 1300 | The hand hygiene audit: `HandHygieneObservation` is one row per observation session (ward, shift, day, opportunities seen, moments compliant) rather than a per-moment log, and `hand_hygiene_compliance` reports the percentage the PSQ.3 infection family had named as missing since B121. Three states that must not print alike: no audit is `None`, zero opportunities is `None`, and a real `0.0` is reported rather than suppressed. The percentage is computed and never stored, so it cannot disagree with the two counts. Migration `0048_hand_hygiene_audit`; the infection family now serves four of its five indicators. Mutation-checked six ways, all red. (B119-B121 are recorded in `CHANGELOG.md`.) |
 | B123 | 2026-12-10 | straight to `main` | 41 tests | 1341 | The safety incident register: `Incident` is one row per recorded incident (when it happened, when it was reported, patient/staff/visitor, category, severity, review status and closure date) and it is the one table `docs/NABH-PSQ3.md` ranked second because three families waited on it. Five rules are database checks: a pinned category cannot be recorded against another person kind, a staff incident carries no admission, a report cannot precede the incident, closed means closed on a date, and the vocabularies are closed sets. Eight indicators read it - three rates per 1,000 bed-days and five counts - so the spine goes 21 to 29 and patient safety, medication safety and staff safety all become fully reportable (three families to six). Migration `0049_incident_register`. Mutation-checked five ways, four red and one green-and-recorded (the SQL category filter is redundant because the Python filter decides). |
 | B124 | 2026-12-11 | straight to `main` | 39 tests | 1379 | The consent register: `Consent` is one row per decision (patient, episode, type, status, date, who took it, witness) and it is the table `docs/NABH-PSQ3.md` ranked third, because the records-and-consent family had certificate issuance but not the consent that precedes a procedure. Five rules are database checks - exactly one episode, a procedure consent names the procedure, HIV testing and research carry a witness, withdrawn means withdrawn on a date, and a withdrawal cannot precede its consent. Three indicators read it: `consent_coverage_inpatient` (share of discharged inpatient episodes with a consent on file, any status) plus two counts, so the spine goes 29 to 32. Migration `0050_consent_register`. Mutation-checked six ways, all red. |
+| B125 | 2026-12-12 | straight to `main` | 43 tests | 1423 | The feedback and complaints register: `Feedback` is one row per thing a patient said (complaint, compliment or suggestion; channel; the category a complaint carries and nothing else does; a one-to-five rating where one was given; when it arrived; whether and when it was resolved and by whom), and it is the table `docs/NABH-PSQ3.md` ranked fourth - patient experience was the one family holding no data at all. Five rules are database checks: a complaint carries a category, the rating is on the declared scale or absent, resolved means resolved on a date and by somebody, a resolution cannot precede the feedback, and no row names both an admission and a visit. Four indicators read it - `patient_satisfaction` (mean of the ratings given, the count reported beside it), `complaints_received`, `complaints_resolved` (counted in the month closed) and `complaint_resolution_rate` (may read above 100 when a backlog is cleared, both halves reported) - so the spine goes 32 to 36 and the `experience` group is declared. A patient is optional: a suggestion-box slip names nobody. Migration `0051_feedback_register`. |
 
 Suite counts are cumulative at the end of each commit and reconcile to the 569
 test baseline plus 574 new tests. Final: **1143 passed, 2 skipped, 1145 collected**.
@@ -1375,7 +1376,7 @@ out of it. There are no open pull requests.
 | Waves | 11 |
 | Tests | 569 at the start, **1189** now |
 | Audit findings | 6 found, 4 fixed, 2 documented as correct |
-| Migrations | head `0050_consent_register` |
+| Migrations | head `0051_feedback_register` |
 
 ### What was built after the plan finished
 
@@ -1477,7 +1478,7 @@ the ritual must not erode:
    fails closed.
 5. Pharmacist, laboratory, billing and records each land on a worklist of their
    own work.
-6. The quality board shows 32 indicators with targets, validation states and
+6. The quality board shows 36 indicators with targets, validation states and
    twelve months of trend, and exports the QCI evidence structure.
 7. The suite passes, the docs match the code, and no claim in `SECURITY.md` or
    the README is untrue.

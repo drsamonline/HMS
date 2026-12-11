@@ -37,7 +37,7 @@ leaving a hospital to discover it.
 | Patient safety incidents | Falls, pressure ulcers, sentinel events, wrong-patient events | **yes** | — |
 | Healthcare-associated infection | SSI, VAP, CAUTI, bloodstream infection, hand hygiene | partial | SSI, which divides by procedures HHMS does not record. **VAP, CAUTI, bloodstream infection and hand hygiene compliance are reportable**: `InfectionEvent` is the surveillance register (site, organism, onset date) that supplies the numerator, `ventilator_days`, `catheter_days` and `central_line_days` count the device-day denominators from the `DeviceDay` daily census, and `HandHygieneObservation` counts the opportunities and compliant moments an audit session watched |
 | Clinical outcomes | Mortality, unplanned re-admission, return to theatre, DAMA | partial | Mortality and DAMA are computable since `Discharge.discharge_outcome` was added; **return to theatre** still needs a theatre list |
-| Patient experience | Satisfaction, complaints received and resolved | **no** | A feedback and complaints register |
+| Patient experience | Satisfaction, complaints received and resolved | **yes** | — `Feedback` is the register (B125): a complaint, compliment or suggestion, how it arrived, the category a complaint carries, the rating where one was given, and whether and when it was resolved. Satisfaction is the mean of the ratings given and the count it averaged, so an unrated complaint is not a zero |
 | Staff safety | Needle-stick and sharps injuries, staff injury reporting | **yes** | — |
 | Theatre utilisation | Theatre utilisation, cancelled procedures | **no** | A theatre list with planned and actual times |
 
@@ -180,8 +180,8 @@ bed-days — the denominator says whether anybody was counted at all — and why
 counts are labelled as counts of what was recorded.
 
 What this does **not** unlock: return to theatre and theatre utilisation still need a
-theatre list, consent completeness needs a consent register, patient experience needs a
-complaints register, and surgical site infection still needs a procedure list.
+theatre list, consent completeness needs a procedure master, and surgical site infection
+still needs a procedure list.
 
 ## The consent register: a decision, not a form (B124)
 
@@ -235,6 +235,36 @@ no VAP rate, and the two must not look the same on a report. Every family above 
 This is the same rule the indicator spine follows: a ratio with an empty denominator
 is `None`, never `0`.
 
+## The feedback register: what a patient said (B125)
+
+The patient experience family was the one family holding no data at all, and the table
+`docs/NABH-PSQ3.md` ranked fourth is what it was waiting for.
+
+`Feedback` is one row per thing a patient - or the person with them - said: whether it
+was a complaint, a compliment or a suggestion, how it reached the hospital, the
+category when it was a complaint, the rating when one was given, when it arrived, and
+where the response has got to.
+
+Three decisions worth stating, because each one changes a number:
+
+* **A patient is optional.** A suggestion-box slip names nobody, and a register that
+  refused anonymous feedback would collect only the feedback people were willing to
+  sign.
+* **A rating is optional, and the mean is over the ratings given**, with the count
+  reported beside it. An unrated complaint averaged in as a zero would report a
+  dissatisfaction nobody expressed, and one five-star row would read as a satisfied
+  ward.
+* **A resolution is counted in the month it was closed**, not the month the complaint
+  arrived, because the work happened when it was closed. The resolution rate therefore
+  divides two different sets of events and can read above 100 in a month that clears a
+  backlog - `complaints_received` and `complaints_resolved` are reported beside it for
+  exactly that reason, and the figure is not smoothed away.
+
+Five rules are database checks: a complaint carries a category and nothing else does;
+the rating is a point on the declared one-to-five scale or nothing at all; resolved
+means resolved on a date and by somebody; a resolution cannot precede the feedback it
+answers; and a row never names both an admission and a visit.
+
 ## What would move each family
 
 Ordered by cost, cheapest first.
@@ -253,7 +283,14 @@ Ordered by cost, cheapest first.
    consent completeness in the NABH sense divides by procedures, and this product keeps
    no procedure master, so a procedure consent carries the procedure in the consenting
    clinician's words.
-4. **Feedback and complaints register** — one table. Unlocks patient experience.
+4. ~~**Feedback and complaints register**~~ — done at B125. `Feedback` is one row per
+   thing a patient said: complaint, compliment or suggestion, the channel it arrived on,
+   the category a complaint carries (and nothing else does), the rating on a one-to-five
+   scale where one was given, and whether and when it was resolved and by whom. It moves
+   the patient experience family from "nothing in this product records what a patient
+   thought" to satisfaction and complaints received, resolved and their rate. What it
+   does **not** do: it does not require a patient (a suggestion-box slip names nobody) and
+   it does not treat an unrated complaint as a zero.
 5. ~~**Infection surveillance**~~ — done. The **device-day census** it needed is in
    (`DeviceDay` → `ventilator_days`, `catheter_days`, `central_line_days`), patient days
    are counted (`patient_days`), the register (`InfectionEvent`) supplies who was
@@ -264,8 +301,8 @@ Ordered by cost, cheapest first.
 
 ## What this means for a sales conversation
 
-A hospital can be told, today and without exaggeration: HHMS produces twenty-seven
-indicators across six complete PSQ.3 families, counts the bed-days every safety rate
-divides by, and tells you honestly which of the remaining five it cannot yet support
+A hospital can be told, today and without exaggeration: HHMS produces thirty-six
+indicators across seven complete PSQ.3 families, counts the bed-days every safety rate
+divides by, and tells you honestly which of the remaining four it cannot yet support
 and why. That is a better position than a dashboard of
-32 numbers whose definitions nobody can check.
+36 numbers whose definitions nobody can check.

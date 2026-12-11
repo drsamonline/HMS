@@ -233,8 +233,10 @@ def test_the_report_counts_the_families_it_now_serves() -> None:
     from app.core.psq3 import coverage
 
     report = coverage()
-    assert report["families_fully_reportable"] == 6
-    assert report["families_with_any_data"] == 9
+    # Six at B123; B124's consent register and B125's feedback register each moved a
+    # family from partial to fully reportable, so it is seven today.
+    assert report["families_fully_reportable"] == 7
+    assert report["families_with_any_data"] == 10
     assert "patient_falls" in report["indicators_live"]
     assert "needle_stick_injuries" in report["indicators_live"]
 
@@ -243,11 +245,13 @@ def test_the_families_that_are_still_short_still_say_why() -> None:
     from app.core.psq3 import PSQ3_FAMILIES
 
     families = {family.code: family for family in PSQ3_FAMILIES}
-    # The register did not pretend to be a theatre list, a consent register or a
-    # complaints book.
+    # The register did not pretend to be a theatre list or a consent register.
     assert "theatre" in families["utilisation"].missing_data.lower()
     assert "consent" in families["records"].missing_data.lower()
-    assert "feedback" in families["experience"].missing_data.lower()
+    # Patient experience was the family this test used to find empty; B125's feedback
+    # register filled it, and the family now says so by holding its data.
+    assert families["experience"].data_held is True
+    assert families["experience"].missing_data is None
     # Surgical site infection still needs procedures, which is not this table's job.
     assert "surgical site" in families["infection"].missing_data.lower()
 

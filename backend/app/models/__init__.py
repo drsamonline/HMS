@@ -25,6 +25,13 @@ from .department import Department
 from .department_service import DepartmentService
 from .consent import CONSENT_STATUSES, CONSENT_TYPES, CONSENT_WITNESS_REQUIRED, Consent
 from .device_day import DeviceDay
+from .feedback import (
+    COMPLAINT_CATEGORIES,
+    FEEDBACK_CHANNELS,
+    FEEDBACK_STATUSES,
+    FEEDBACK_TYPES,
+    Feedback,
+)
 from .hand_hygiene_observation import HAND_HYGIENE_SHIFTS, HandHygieneObservation
 from .incident import (
     INCIDENT_CATEGORIES,
