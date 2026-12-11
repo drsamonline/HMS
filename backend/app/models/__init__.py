@@ -200,4 +200,9 @@ __all__ = [
     "ArchiveRecord",
     "ArchiveManifest",
     "AuditLog",
+    "Feedback",
+    "FEEDBACK_TYPES",
+    "FEEDBACK_CHANNELS",
+    "FEEDBACK_STATUSES",
+    "COMPLAINT_CATEGORIES",
 ]

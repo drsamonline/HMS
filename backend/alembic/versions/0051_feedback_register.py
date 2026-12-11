@@ -26,7 +26,6 @@ Revises: 0050_consent_register
 """
 
 import sqlalchemy as sa
-
 from alembic import op
 
 revision = "0051_feedback_register"

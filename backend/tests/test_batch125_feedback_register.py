@@ -200,10 +200,9 @@ def _scenario(seed: bool):
     """Run one async scenario against an in-memory database and return its result."""
 
     def run(callback):
-        from sqlalchemy.ext.asyncio import async_sessionmaker, create_async_engine
-
         import app.models  # noqa: F401
         from app.models.base import Base
+        from sqlalchemy.ext.asyncio import async_sessionmaker, create_async_engine
 
         async def scenario():
             engine = create_async_engine("sqlite+aiosqlite:///:memory:")
@@ -287,10 +286,9 @@ def test_against_a_database_a_complaint_closed_after_the_period_is_not_counted()
         )
         await session.commit()
 
-    from sqlalchemy.ext.asyncio import async_sessionmaker, create_async_engine
-
     import app.models  # noqa: F401
     from app.models.base import Base
+    from sqlalchemy.ext.asyncio import async_sessionmaker, create_async_engine
 
     async def scenario():
         engine = create_async_engine("sqlite+aiosqlite:///:memory:")
@@ -336,13 +334,12 @@ def _insert_rejected(**overrides) -> str:
     """Try to insert one feedback row and return the error the database raised."""
 
     async def scenario() -> str:
-        from sqlalchemy.exc import IntegrityError
-        from sqlalchemy.ext.asyncio import async_sessionmaker, create_async_engine
-
         import app.models  # noqa: F401
         from app.models.base import Base
         from app.models.feedback import Feedback
         from app.models.user import User
+        from sqlalchemy.exc import IntegrityError
+        from sqlalchemy.ext.asyncio import async_sessionmaker, create_async_engine
 
         engine = create_async_engine("sqlite+aiosqlite:///:memory:")
         async with engine.begin() as connection:
