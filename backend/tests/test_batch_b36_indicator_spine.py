@@ -44,6 +44,10 @@ def test_every_indicator_names_a_unit_and_a_group() -> None:
             # five, which is neither a percentage nor a count.
             "complaints",
             "score",
+            # B126: a procedure that ran, and a case that was cancelled or came back,
+            # are things the theatre list counts - not a "count".
+            "procedures",
+            "cases",
         }
         assert indicator.group in groups, f"{indicator.code} is in no declared group"
 

@@ -33,6 +33,7 @@ from .feedback import (
     Feedback,
 )
 from .hand_hygiene_observation import HAND_HYGIENE_SHIFTS, HandHygieneObservation
+from .theatre_case import CANCELLATION_REASONS, THEATRE_STATUSES, TheatreCase
 from .incident import (
     INCIDENT_CATEGORIES,
     INCIDENT_PERSON_KINDS,
@@ -205,4 +206,7 @@ __all__ = [
     "FEEDBACK_CHANNELS",
     "FEEDBACK_STATUSES",
     "COMPLAINT_CATEGORIES",
+    "TheatreCase",
+    "THEATRE_STATUSES",
+    "CANCELLATION_REASONS",
 ]

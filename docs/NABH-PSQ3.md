@@ -21,9 +21,15 @@ leaving a hospital to discover it.
 | | Count |
 |---|---|
 | Families PSQ.3 covers | 11 |
-| Families with **any** data in HHMS | 9 |
-| Families **fully** reportable today | 6 |
-| Live indicators serving them | 27 |
+| Families with **any** data in HHMS | 11 |
+| Families **fully** reportable today | 8 |
+| Live indicators serving them | 37 |
+
+These four counts are what `backend/app/core/psq3.py` computes, not a claim made here.
+Until B126 this table had drifted from it — it still said nine families with data, six
+complete and twenty-seven indicators two batches after the code had moved on. A summary
+that is typed by hand is a summary that goes stale, so the numbers now come from
+`GET /api/v1/indicators/psq3`.
 
 ## The families
 
@@ -35,11 +41,11 @@ leaving a hospital to discover it.
 | Inpatient activity | Admissions, bed occupancy, average length of stay | **yes** | — |
 | Medication safety | Medication errors, adverse drug events, look-alike sound-alike | **yes** | — |
 | Patient safety incidents | Falls, pressure ulcers, sentinel events, wrong-patient events | **yes** | — |
-| Healthcare-associated infection | SSI, VAP, CAUTI, bloodstream infection, hand hygiene | partial | SSI, which divides by procedures HHMS does not record. **VAP, CAUTI, bloodstream infection and hand hygiene compliance are reportable**: `InfectionEvent` is the surveillance register (site, organism, onset date) that supplies the numerator, `ventilator_days`, `catheter_days` and `central_line_days` count the device-day denominators from the `DeviceDay` daily census, and `HandHygieneObservation` counts the opportunities and compliant moments an audit session watched |
-| Clinical outcomes | Mortality, unplanned re-admission, return to theatre, DAMA | partial | Mortality and DAMA are computable since `Discharge.discharge_outcome` was added; **return to theatre** still needs a theatre list |
+| Healthcare-associated infection | SSI, VAP, CAUTI, bloodstream infection, hand hygiene | partial | SSI, whose **denominator now exists and whose numerator does not**: `theatre_cases` counts the procedures that actually ran (B126), but `InfectionEvent.site` has no `ssi` value yet. **VAP, CAUTI, bloodstream infection and hand hygiene compliance are reportable**: `InfectionEvent` is the surveillance register (site, organism, onset date) that supplies the numerator, `ventilator_days`, `catheter_days` and `central_line_days` count the device-day denominators from the `DeviceDay` daily census, and `HandHygieneObservation` counts the opportunities and compliant moments an audit session watched |
+| Clinical outcomes | Mortality, unplanned re-admission, return to theatre, DAMA | **yes** | — Mortality and DAMA are computable since `Discharge.discharge_outcome` was added, and **return to theatre** arrived with the theatre list (`TheatreCase`, B126): `return_to_theatre` counts a second operation on the same admission inside thirty days, and `return_to_theatre_rate` divides it by the procedures performed |
 | Patient experience | Satisfaction, complaints received and resolved | **yes** | — `Feedback` is the register (B125): a complaint, compliment or suggestion, how it arrived, the category a complaint carries, the rating where one was given, and whether and when it was resolved. Satisfaction is the mean of the ratings given and the count it averaged, so an unrated complaint is not a zero |
 | Staff safety | Needle-stick and sharps injuries, staff injury reporting | **yes** | — |
-| Theatre utilisation | Theatre utilisation, cancelled procedures | **no** | A theatre list with planned and actual times |
+| Theatre utilisation | Theatre utilisation, cancelled procedures | partial | The theatre's **opening hours**. The list is in (`TheatreCase`, B126) with planned and actual times, so `theatre_utilisation`, `theatre_cancellations` and `theatre_cancellation_rate` report — but utilisation is the share of **booked** minutes used, not of available theatre time, because this product keeps no theatre session calendar |
 
 ## A correction, and what it taught
 
@@ -123,7 +129,8 @@ with none performed is a real `0.0` that a dashboard must not suppress.
 
 One of the five indicators is still out of reach and the family still reports
 `data_held: false` for it: a surgical site infection divides by procedures, which HHMS
-does not record.
+did not record until B126 gave it `theatre_cases`. The denominator is there now; the
+numerator is not, because `InfectionEvent.site` has no `ssi` value yet.
 
 The rate has a third state the spine's rule does not cover. **Zero device-days is
 `None`, not `0.0`**: nobody on the device means no exposure to divide by, and printing
@@ -179,9 +186,10 @@ that recorded no incidents both read zero. That is why the three rates divide by
 bed-days — the denominator says whether anybody was counted at all — and why the five
 counts are labelled as counts of what was recorded.
 
-What this does **not** unlock: return to theatre and theatre utilisation still need a
-theatre list, consent completeness needs a procedure master, and surgical site infection
-still needs a procedure list.
+What this did **not** unlock at the time: return to theatre and theatre utilisation
+still needed a theatre list (B126 supplied one), consent completeness needs a procedure
+master, and surgical site infection still needs the `ssi` site in the surveillance
+register.
 
 ## The consent register: a decision, not a form (B124)
 
@@ -265,6 +273,65 @@ the rating is a point on the declared one-to-five scale or nothing at all; resol
 means resolved on a date and by somebody; a resolution cannot precede the feedback it
 answers; and a row never names both an admission and a visit.
 
+## The theatre list: four things, one table (B126)
+
+This document ended its ranked list with the most expensive item, and it was worth the
+wait: "a theatre list with planned and actual times" was four missing things at once —
+theatre utilisation, cancelled procedures, return to theatre, and the surgical-site
+infection denominator the infection family had named as missing since B121.
+
+`TheatreCase` is that list. One row per case booked into a theatre: the patient, the
+admission when there is one, the theatre as the list writes it, the procedure in the
+surgeon's words, the slot it was **booked** into and the times it actually **ran**.
+
+Six rules are database constraints, not conventions:
+
+* **Performed means it ran**: both actual times, or neither. A case with a start and no
+  end is still in theatre, and this product has no "in progress" state to pretend
+  otherwise with.
+* **Cancelled means cancelled for a reason**, and nothing else carries one — a
+  cancellation nobody explained cannot be learned from.
+* **The booked slot is a window that ends after it starts**, and so is the actual slot.
+* **The vocabularies are closed sets**: `scheduled`, `performed`, `cancelled`; and
+  `patient`, `surgeon`, `theatre_unavailable`, `infection`, `other`.
+
+Two things the table deliberately does not require, both for the same reason — a list
+that refused them would report the wrong population:
+
+* **An admission is optional.** A day-care procedure under local anaesthetic is a real
+  procedure and belongs in the SSI denominator. The admission is required only for the
+  one question that cannot be answered without it: return to theatre.
+* **A theatre master and a procedure master do not exist here**, so `theatre` and
+  `procedure` are the words the list uses. Inventing a code list would put a second
+  source of truth beside the one the hospital already keeps.
+
+Six indicators read it. `theatre_cases` counts the procedures that actually ran — the
+SSI denominator — and `return_to_theatre` counts a second operation on the same
+admission inside thirty days, measured against the operation before it, with
+`return_to_theatre_rate` over the procedures performed. `theatre_cancellations` counts
+the cancelled cases booked into the period, and `theatre_cancellation_rate` divides them
+by the cases **decided** — performed or cancelled. A case still sitting as `scheduled`
+is not a cancellation and not a success, and counting it either way would move the rate
+on the strength of a booking nobody has attended yet.
+
+The two figures that could most easily lie are the ones stated most plainly:
+
+* **Utilisation is booked-time utilisation.** It divides the minutes a booked case
+  actually ran by the minutes those cases were booked for. It is **not** the share of
+  the theatre's opening hours, because this product keeps no session calendar, and
+  dividing by a day length it had invented would be a number an assessor could not
+  check. A cancelled case lowers the figure, which is the point: its slot was booked
+  and idle. Above 100 is possible and is not smoothed — a list that ran over its slots
+  used more time than it booked.
+* **No booked minutes is `None`, not `0%`.** A month with no list is not a month of
+  idle theatres. Nothing decided is `None` for the same reason: a list of future
+  bookings has no cancellation rate because none has happened.
+
+What is still missing, and now stated precisely rather than as one word: the theatre's
+opening hours (so the utilisation figure is booked-time utilisation), and the `ssi`
+value in `InfectionEvent.site` — the denominator for a surgical site infection exists
+since `theatre_cases`, the numerator does not.
+
 ## What would move each family
 
 Ordered by cost, cheapest first.
@@ -297,12 +364,18 @@ Ordered by cost, cheapest first.
    infected, with what and when, and the hand hygiene audit
    (`HandHygieneObservation`) supplies the compliance rate. Four of the five indicators
    report; only SSI is left, and it needs a procedure list this product does not keep.
-6. **Theatre list** — planned against actual times. Unlocks utilisation.
+6. ~~**Theatre list**~~ — done. `TheatreCase` (B126) is one row per booked case with
+   the slot it was booked into and the times it actually ran: `theatre_cases` is the
+   procedure count, `theatre_utilisation` the share of booked minutes used,
+   `theatre_cancellations` and `theatre_cancellation_rate` the cancellations, and
+   `return_to_theatre` the second operation on the same admission inside thirty days.
+   What is still missing is the theatre's opening hours (so utilisation is booked-time
+   utilisation) and the `ssi` site in `InfectionEvent`.
 
 ## What this means for a sales conversation
 
-A hospital can be told, today and without exaggeration: HHMS produces thirty-six
-indicators across seven complete PSQ.3 families, counts the bed-days every safety rate
-divides by, and tells you honestly which of the remaining four it cannot yet support
-and why. That is a better position than a dashboard of
-36 numbers whose definitions nobody can check.
+A hospital can be told, today and without exaggeration: HHMS produces forty-two
+indicators across eight complete PSQ.3 families, counts the bed-days every safety rate
+divides by and the theatre minutes every utilisation figure divides by, and tells you
+honestly which of the remaining three it cannot yet support and why. That is a better
+position than a dashboard of 42 numbers whose definitions nobody can check.

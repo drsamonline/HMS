@@ -445,6 +445,66 @@ INDICATORS: tuple[Indicator, ...] = (
         standard="NABH COP.6",
         group="clinical",
     ),
+    Indicator(
+        code="theatre_cases",
+        name="Procedures performed",
+        numerator="Cases on the theatre list that actually ran in the period",
+        denominator="count",
+        unit="procedures",
+        standard="NABH COP.13",
+        group="theatre",
+    ),
+    Indicator(
+        code="theatre_utilisation",
+        name="Theatre utilisation",
+        numerator="Minutes a booked case actually ran, for the cases booked into the period",
+        denominator="Minutes those cases were booked for",
+        unit="percent",
+        standard="NABH COP.13",
+        group="theatre",
+    ),
+    Indicator(
+        code="theatre_cancellations",
+        name="Procedures cancelled",
+        numerator="Booked cases cancelled in the period",
+        denominator="count",
+        unit="cases",
+        standard="NABH COP.13",
+        group="theatre",
+    ),
+    Indicator(
+        code="theatre_cancellation_rate",
+        name="Cancellation rate",
+        numerator="Booked cases cancelled in the period",
+        denominator="Cases booked into the period that were performed or cancelled",
+        unit="percent",
+        standard="NABH COP.13",
+        group="theatre",
+    ),
+    Indicator(
+        code="return_to_theatre",
+        name="Return to theatre",
+        numerator=(
+            "Procedures in the period that followed an earlier procedure on the same "
+            "admission within 30 days"
+        ),
+        denominator="count",
+        unit="cases",
+        standard="NABH COP.13",
+        group="outcomes",
+    ),
+    Indicator(
+        code="return_to_theatre_rate",
+        name="Return to theatre rate",
+        numerator=(
+            "Procedures in the period that followed an earlier procedure on the same "
+            "admission within 30 days"
+        ),
+        denominator="Procedures performed in the period",
+        unit="percent",
+        standard="NABH COP.13",
+        group="outcomes",
+    ),
 )
 
 BY_CODE: dict[str, Indicator] = {indicator.code: indicator for indicator in INDICATORS}
@@ -460,6 +520,9 @@ GROUPS: tuple[tuple[str, str], ...] = (
     # B125: the feedback register is the first indicator in this group - it was
     # declared by PSQ.3 from the start, with nothing behind it until now.
     ("experience", "Patient experience"),
+    # B126: the theatre list is the last item docs/NABH-PSQ3.md ranked, and the one
+    # that unlocks utilisation, cancellations and return to theatre at once.
+    ("theatre", "Theatre"),
 )
 
 __all__ = ["BY_CODE", "GROUPS", "INDICATORS", "Indicator"]

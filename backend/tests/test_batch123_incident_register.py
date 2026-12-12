@@ -234,9 +234,11 @@ def test_the_report_counts_the_families_it_now_serves() -> None:
 
     report = coverage()
     # Six at B123; B124's consent register and B125's feedback register each moved a
-    # family from partial to fully reportable, so it is seven today.
-    assert report["families_fully_reportable"] == 7
-    assert report["families_with_any_data"] == 10
+    # family from partial to fully reportable, and B126's theatre list gave the
+    # outcomes family its last missing indicator (return to theatre), so it is eight
+    # today - and every one of the eleven families now holds some of its data.
+    assert report["families_fully_reportable"] == 8
+    assert report["families_with_any_data"] == 11
     assert "patient_falls" in report["indicators_live"]
     assert "needle_stick_injuries" in report["indicators_live"]
 

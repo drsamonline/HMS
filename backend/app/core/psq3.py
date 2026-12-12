@@ -104,7 +104,10 @@ PSQ3_FAMILIES: tuple[Psq3Family, ...] = (
             "`hand_hygiene_compliance` report. A census that was never kept and an audit "
             "that was never held report nothing rather than zero, so an unmeasured ward "
             "and a clean one cannot be confused. A surgical site infection divides by "
-            "procedures, which HHMS does not record."
+            "procedures, and since B126 `theatre_cases` counts the procedures that "
+            "actually ran - but `InfectionEvent.site` has no `ssi` value yet, so the "
+            "numerator for a surgical site infection is still missing and `ssi_rate` is "
+            "not declared."
         ),
         served_by=(
             "vap_rate", "cauti_rate", "bsi_rate", "hand_hygiene_compliance",
@@ -115,13 +118,12 @@ PSQ3_FAMILIES: tuple[Psq3Family, ...] = (
         name="Clinical outcomes",
         indicators=("inpatient mortality", "unplanned re-admission", "return to theatre",
                     "discharge against medical advice"),
-        data_held=False,
-        missing_data=(
-            "Return to theatre, which needs a theatre list. Mortality, re-admission and "
-            "discharge against medical advice are computable since the discharge outcome "
-            "was recorded."
+        data_held=True,
+        missing_data=None,
+        served_by=(
+            "inpatient_mortality", "readmissions_30d", "return_to_theatre",
+            "return_to_theatre_rate", "discharge_against_advice",
         ),
-        served_by=("inpatient_mortality", "readmissions_30d", "discharge_against_advice"),
     ),
     Psq3Family(
         code="experience",
@@ -168,7 +170,19 @@ PSQ3_FAMILIES: tuple[Psq3Family, ...] = (
         name="Theatre and resource utilisation",
         indicators=("theatre utilisation", "cancelled procedures"),
         data_held=False,
-        missing_data="A theatre list with planned and actual times.",
+        missing_data=(
+            "The theatre's opening hours. `TheatreCase` is the list (B126): one row per "
+            "booked case with the slot it was booked into and the times it actually ran, "
+            "so `theatre_cases`, `theatre_utilisation`, `theatre_cancellations` and "
+            "`theatre_cancellation_rate` report. Utilisation is the share of **booked** "
+            "minutes used, not of available theatre time, because this product keeps no "
+            "theatre session calendar - and it says so rather than dividing by a day "
+            "length it would have had to invent."
+        ),
+        served_by=(
+            "theatre_cases", "theatre_utilisation", "theatre_cancellations",
+            "theatre_cancellation_rate",
+        ),
     ),
 )
 

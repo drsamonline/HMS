@@ -36,10 +36,16 @@ from app.models.investigation import Investigation
 from app.models.investigation_result import InvestigationResult
 from app.models.medical_certificate import MedicalCertificate
 from app.models.prescription import Prescription
+from app.models.theatre_case import TheatreCase
 from app.models.visit import Visit
 
 #: The decisions that change a treatment (NCH Code of Ethics 31(1)).
 CHANGING_DECISIONS = ("change_remedy", "stop_reassess")
+
+#: How soon after a first operation a second one on the same admission is a return.
+#: Thirty days is the window this product already uses for unplanned re-admission,
+#: so the two "came back" figures mean the same thing by "came back".
+THEATRE_RETURN_WINDOW_DAYS = 30
 
 
 def _ratio(numerator: int, denominator: int) -> float | None:
@@ -986,6 +992,229 @@ async def complaint_resolution_rate(
 
 
 
+def theatre_minutes(rows: list[tuple[datetime, datetime]]) -> int:
+    """Whole minutes in a list of windows.
+
+    A window that ends before it starts contributes nothing rather than a negative
+    number: it is a data error, and letting it subtract from the total would hide it
+    behind a smaller figure that still looked like a measurement.
+    """
+
+    total = 0
+    for start, end in rows:
+        if start is None or end is None:
+            continue
+        seconds = (end - start).total_seconds()
+        if seconds > 0:
+            total += int(seconds // 60)
+    return total
+
+
+def utilisation_rate(booked: int, used: int) -> float | None:
+    """Used minutes as a share of booked minutes, as a percentage, or ``None``.
+
+    This is **booked** time, not the theatre's opening hours: HHMS keeps no theatre
+    session calendar, so it cannot say how much of a day the room stood available. What
+    it can say is how much of the time the hospital booked was actually used, and a
+    cancelled case therefore lowers the figure - its slot was booked and idle, which is
+    the waste a utilisation figure exists to show.
+
+    * **No booked minutes is ``None``.** A month with no list is not a month of idle
+      theatres; there is nothing to divide.
+    * **Above 100 is possible and is not smoothed.** A list that ran over its slots used
+      more time than it booked, and rounding that to 100 would hide the overrun.
+    """
+
+    if booked <= 0:
+        return None
+    return round(100 * used / booked, 2)
+
+
+def cancellation_rate(performed: int, cancelled: int) -> float | None:
+    """Cancellations as a share of the cases decided in the period, as a percentage.
+
+    The denominator is cases that were **decided** - performed or cancelled. A case
+    still sitting as ``scheduled`` is not a cancellation and not a success; counting it
+    either way would move the rate on the strength of a booking nobody has attended yet.
+
+    * **Nothing decided is ``None``.** A list that holds only future bookings reports
+      no cancellation rate, because none has happened.
+    """
+
+    decided = performed + cancelled
+    if decided <= 0:
+        return None
+    return round(100 * cancelled / decided, 2)
+
+
+def count_returns(
+    cases: list[tuple[int | None, datetime]],
+    start: datetime,
+    end: datetime,
+    *,
+    window_days: int = THEATRE_RETURN_WINDOW_DAYS,
+) -> int:
+    """Cases in the period that are a second operation on the same admission.
+
+    ``cases`` is one pair per performed case - the admission it belongs to and when it
+    started - and it must include the earlier operations too, because a return is only
+    a return against something. Three cases on one admission inside the window are two
+    returns, each measured against the operation before it.
+
+    A case with no admission cannot be judged: this product does not know it is the
+    same episode, so it is not counted as a return, and it is not counted as a first
+    operation either.
+    """
+
+    if end <= start:
+        return 0
+    by_admission: dict[int, list[datetime]] = {}
+    for admission_id, started in cases:
+        if admission_id is None or started is None:
+            continue
+        by_admission.setdefault(admission_id, []).append(_as_aware(started, start))
+
+    window = timedelta(days=window_days).total_seconds()
+    returns = 0
+    for starts in by_admission.values():
+        ordered = sorted(starts)
+        for previous, current in zip(ordered, ordered[1:], strict=False):
+            if start <= current < end and (current - previous).total_seconds() <= window:
+                returns += 1
+    return returns
+
+
+async def _theatre_decided(
+    db: AsyncSession, start: datetime, end: datetime
+) -> tuple[int, int]:
+    """Performed and cancelled cases **booked** into the period, in that order."""
+
+    if end <= start:
+        return 0, 0
+    rows = await db.execute(
+        select(TheatreCase.status, func.count())
+        .where(
+            TheatreCase.scheduled_start >= start,
+            TheatreCase.scheduled_start < end,
+            TheatreCase.status.in_(("performed", "cancelled")),
+        )
+        .group_by(TheatreCase.status)
+    )
+    counts = {str(status): count for status, count in rows.all()}
+    return counts.get("performed", 0), counts.get("cancelled", 0)
+
+
+async def theatre_cases(db: AsyncSession, start: datetime, end: datetime) -> int:
+    """Procedures that actually ran in the period.
+
+    This is the denominator the infection family has named as missing since B121: a
+    surgical site infection divides by operations performed, and this counts them. A
+    cancelled case did not open a wound and is not one.
+    """
+
+    if end <= start:
+        return 0
+    result = await db.execute(
+        select(func.count())
+        .select_from(TheatreCase)
+        .where(
+            TheatreCase.status == "performed",
+            TheatreCase.actual_start >= start,
+            TheatreCase.actual_start < end,
+        )
+    )
+    return result.scalar_one()
+
+
+async def theatre_utilisation(
+    db: AsyncSession, start: datetime, end: datetime
+) -> float | None:
+    """Booked minutes used, over booked minutes, for the cases booked into the period."""
+
+    if end <= start:
+        return None
+    rows = await db.execute(
+        select(
+            TheatreCase.scheduled_start,
+            TheatreCase.scheduled_end,
+            TheatreCase.actual_start,
+            TheatreCase.actual_end,
+        ).where(
+            TheatreCase.scheduled_start >= start,
+            TheatreCase.scheduled_start < end,
+        )
+    )
+    booked: list[tuple[datetime, datetime]] = []
+    used: list[tuple[datetime, datetime]] = []
+    for scheduled_start, scheduled_end, actual_start, actual_end in rows.all():
+        booked.append((scheduled_start, scheduled_end))
+        if actual_start is not None and actual_end is not None:
+            used.append((actual_start, actual_end))
+    return utilisation_rate(theatre_minutes(booked), theatre_minutes(used))
+
+
+async def theatre_cancellations(db: AsyncSession, start: datetime, end: datetime) -> int:
+    """Booked cases that were cancelled in the period, whenever the decision was taken."""
+
+    if end <= start:
+        return 0
+    result = await db.execute(
+        select(func.count())
+        .select_from(TheatreCase)
+        .where(
+            TheatreCase.status == "cancelled",
+            TheatreCase.scheduled_start >= start,
+            TheatreCase.scheduled_start < end,
+        )
+    )
+    return result.scalar_one()
+
+
+async def theatre_cancellation_rate(
+    db: AsyncSession, start: datetime, end: datetime
+) -> float | None:
+    """Cancellations over the cases decided in the period."""
+
+    performed, cancelled = await _theatre_decided(db, start, end)
+    return cancellation_rate(performed, cancelled)
+
+
+async def _theatre_return_rows(
+    db: AsyncSession,
+) -> list[tuple[int | None, datetime]]:
+    """Every performed case that names an admission, whenever it ran."""
+
+    rows = await db.execute(
+        select(TheatreCase.admission_id, TheatreCase.actual_start).where(
+            TheatreCase.status == "performed",
+            TheatreCase.admission_id.is_not(None),
+        )
+    )
+    return [tuple(row) for row in rows.all()]
+
+
+async def return_to_theatre(db: AsyncSession, start: datetime, end: datetime) -> int:
+    """Operations in the period that were a return to theatre on the same admission."""
+
+    return count_returns(await _theatre_return_rows(db), start, end)
+
+
+async def return_to_theatre_rate(
+    db: AsyncSession, start: datetime, end: datetime
+) -> float | None:
+    """Returns over the procedures performed in the period.
+
+    Both halves are reported beside it, because they are not the same population: a
+    return counted here may follow an operation performed last month.
+    """
+
+    if end <= start:
+        return None
+    performed = await theatre_cases(db, start, end)
+    returns = await return_to_theatre(db, start, end)
+    return _percent(returns, performed)
+
+
 COMPUTERS = {
     "opd_footfall": opd_footfall,
     "new_vs_followup": new_vs_followup,
@@ -1023,6 +1252,12 @@ COMPUTERS = {
     "inpatient_mortality": inpatient_mortality,
     "discharge_against_advice": discharge_against_advice,
     "investigations_completed": investigations_completed,
+    "theatre_cases": theatre_cases,
+    "theatre_utilisation": theatre_utilisation,
+    "theatre_cancellations": theatre_cancellations,
+    "theatre_cancellation_rate": theatre_cancellation_rate,
+    "return_to_theatre": return_to_theatre,
+    "return_to_theatre_rate": return_to_theatre_rate,
 }
 
 
@@ -1118,6 +1353,17 @@ __all__ = [
     "complaints_received",
     "complaints_resolved",
     "complaint_resolution_rate",
+    "THEATRE_RETURN_WINDOW_DAYS",
+    "theatre_minutes",
+    "utilisation_rate",
+    "cancellation_rate",
+    "count_returns",
+    "theatre_cases",
+    "theatre_utilisation",
+    "theatre_cancellations",
+    "theatre_cancellation_rate",
+    "return_to_theatre",
+    "return_to_theatre_rate",
     "count_incidents",
     "incident_rate",
     "patient_falls",
