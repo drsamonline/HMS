@@ -403,12 +403,12 @@ Ordered by cost, cheapest first.
    `theatre_cancellations` and `theatre_cancellation_rate` the cancellations, and
    `return_to_theatre` the second operation on the same admission inside thirty days.
    What is still missing is the theatre's opening hours (so utilisation is booked-time
-   utilisation) and the `ssi` site in `InfectionEvent`.
+   utilisation); the `ssi` site in `InfectionEvent` arrived at B127.
 
 ## What this means for a sales conversation
 
-A hospital can be told, today and without exaggeration: HHMS produces forty-two
-indicators across eight complete PSQ.3 families, counts the bed-days every safety rate
-divides by and the theatre minutes every utilisation figure divides by, and tells you
-honestly which of the remaining three it cannot yet support and why. That is a better
-position than a dashboard of 42 numbers whose definitions nobody can check.
+A hospital can be told, today and without exaggeration: HHMS produces thirty-eight
+live indicators across nine complete PSQ.3 families, counts the bed-days every safety
+rate divides by and the theatre minutes every utilisation figure divides by, and tells
+you honestly which of the remaining two it cannot yet support and why. That is a better
+position than a dashboard of numbers whose definitions nobody can check.
