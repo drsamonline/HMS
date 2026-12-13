@@ -491,7 +491,7 @@ def test_the_migration_is_the_new_head() -> None:
 def test_the_spine_carries_the_six_theatre_indicators() -> None:
     from app.core.indicators import BY_CODE, INDICATORS
 
-    assert len(INDICATORS) == 42
+    assert len(INDICATORS) == 43  # B127 added ssi_rate
     for code in (
         "theatre_cases",
         "theatre_utilisation",
@@ -535,4 +535,5 @@ def test_psq3_coverage_reports_the_new_numbers() -> None:
     assert "return_to_theatre_rate" in report["indicators_live"]
     # Eight families are now fully reportable: outcomes joined when return to theatre
     # gained a theatre list behind it.
-    assert report["families_fully_reportable"] == 8
+    # Eight when the theatre list landed; B127's `ssi` site made infection the ninth.
+    assert report["families_fully_reportable"] == 9

@@ -1,5 +1,39 @@
 # Changelog
 
+## Unreleased — 2026-12-13 (B127)
+
+**A surgical site infection can be recorded, and the fifth infection indicator reports.**
+
+`docs/NABH-PSQ3.md` ranked the theatre list last because it unblocked four things at
+once; B126 built it and left one gap named in the family's own words: `theatre_cases`
+counted the procedures a surgical site infection divides by, and `InfectionEvent.site`
+had no `ssi` value to put in the numerator. This closes it.
+
+- **`ssi` joins the site vocabulary, and the vocabulary is a database check.** A site
+  string no rate selects would sit in the register and never appear in an indicator.
+  SQLite cannot add a CHECK in place, so `0053_ssi_site_vocabulary` rebuilds the table
+  in batch mode from an explicit definition of the old one — measured first: reflection
+  on SQLite does not carry constraint names, and a reflected rebuild drops the four
+  indexes and renames the unique key. Upgrade, downgrade and re-upgrade were each run
+  against a real database with a row present; the row survives all three and the
+  constraint refuses `banana` in both directions.
+- **`ssi_rate` divides by procedures, per 100 operations**, and is declared outside
+  `INFECTION_RATES` — that table maps a site to a device-day column, and a caller who
+  found `ssi` in it would divide a wound by a device nobody was on. No procedures is
+  `None` (a theatre list never kept is not a hospital that operated on nobody); zero
+  infections over real procedures is `0.0`.
+- **The infection family is whole**: `data_held: true`, no missing-data note, all five
+  indicators served. Nine of the eleven PSQ.3 families are now fully reportable, 38 live
+  indicators — the numbers `psq3.coverage()` computes, not a claim typed here.
+
+**Measured:** 14 new tests in `test_batch127_ssi_rate.py`; four mutations, each red on
+exactly its own test (zero procedures answering `0.0`; `ssi` removed from the
+vocabulary; `ssi` added to the device-rate table; the rate reported per 1,000 instead
+of per 100). Six suites that pinned the old counts were updated rather than deleted,
+each saying what moved and why. Full suite 1477 → 1491 passed, 3 skipped. `ruff check`
+holds at the 1185 baseline — the one new finding this change introduced (an import
+order in the new test) was fixed, not absorbed into the baseline.
+
 ## Unreleased — 2026-12-13
 
 **The PDF engine cannot print Hindi. It now says so, and there is a path that can.**

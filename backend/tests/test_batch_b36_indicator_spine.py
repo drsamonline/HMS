@@ -48,6 +48,9 @@ def test_every_indicator_names_a_unit_and_a_group() -> None:
             # are things the theatre list counts - not a "count".
             "procedures",
             "cases",
+            # B127: a surgical site infection is reported per 100 operations, which is
+            # neither a percentage nor a per-1,000 rate.
+            "per_100_procedures",
         }
         assert indicator.group in groups, f"{indicator.code} is in no declared group"
 

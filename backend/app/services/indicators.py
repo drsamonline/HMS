@@ -261,16 +261,25 @@ async def central_line_days(db: AsyncSession, start: datetime, end: datetime) ->
     return await _device_days(db, start, end, DeviceDay.central_line)
 
 
-#: Each registered infection site, and the device-day indicator its rate divides by.
+#: Each infection site whose rate divides by a device-day denominator.
 #:
-#: A site with no device - a surgical site infection, which divides by procedures HHMS
-#: does not record - is deliberately absent: a rate with a denominator nobody can count
-#: is a number nobody can check.
+#: A site with no device is deliberately absent: a rate with a denominator nobody can
+#: count is a number nobody can check. Surgical site infection is that site, and since
+#: B126 the denominator it needs does exist - procedures, not device-days - so it is
+#: declared separately as `SSI_SITE` rather than here, where a caller would divide it by
+#: a device nobody was on.
 INFECTION_RATES: dict[str, str] = {
     "vap": "ventilator_days",
     "cauti": "catheter_days",
     "bsi": "central_line_days",
 }
+
+#: The one infection site counted against procedures performed rather than device-days.
+SSI_SITE = "ssi"
+
+#: Surgical site infections are reported per 100 operations, the way SSI is reported
+#: elsewhere; the device-associated rates are per 1,000 device-days.
+SSI_PER_PROCEDURES = 100
 
 _DEVICE_COLUMNS = {
     "ventilator_days": DeviceDay.ventilator,
@@ -365,6 +374,40 @@ async def bsi_rate(db: AsyncSession, start: datetime, end: datetime) -> float | 
     """Bloodstream infection, per 1,000 central-line days."""
 
     return await _infection_rate(db, start, end, "bsi")
+
+
+def procedure_associated_rate(cases: int, procedures: int | None) -> float | None:
+    """Surgical site infections per 100 procedures, or ``None`` with nothing to divide by.
+
+    The same three states the device-associated rate holds, because a rate has them
+    whichever denominator it uses:
+
+    * **No procedures is ``None``.** `theatre_cases` cannot tell a theatre list that was
+      never kept from a month with no operations, so a zero is read as "no exposure"
+      rather than as a clean record.
+    * **A real zero is ``0.0``.** Procedures performed and no infection is exactly the
+      number a hospital wants to see.
+    """
+
+    if procedures is None or procedures <= 0:
+        return None
+    return round(SSI_PER_PROCEDURES * cases / procedures, 2)
+
+
+async def ssi_rate(db: AsyncSession, start: datetime, end: datetime) -> float | None:
+    """Surgical site infection, per 100 procedures performed in the period.
+
+    The numerator is every register row at site ``ssi`` whose onset falls inside the
+    period; the denominator is `theatre_cases` - the operations that actually ran.
+    The two halves are not the same population, and that is not a defect to smooth
+    over: an infection that begins this month may follow an operation performed last
+    month, exactly as `return_to_theatre` counts a return against the operation before
+    it. Both counts stay reportable beside the rate so the mismatch is visible.
+    """
+
+    cases = await _infection_cases(db, start, end, SSI_SITE)
+    procedures = await theatre_cases(db, start, end)
+    return procedure_associated_rate(cases, procedures)
 
 
 def count_incidents(
@@ -1227,6 +1270,7 @@ COMPUTERS = {
     "vap_rate": vap_rate,
     "cauti_rate": cauti_rate,
     "bsi_rate": bsi_rate,
+    "ssi_rate": ssi_rate,
     "hand_hygiene_compliance": hand_hygiene_compliance,
     "consent_coverage_inpatient": consent_coverage_inpatient,
     "consents_recorded": consents_recorded,
@@ -1375,8 +1419,12 @@ __all__ = [
     "needle_stick_injuries",
     "staff_injury_reports",
     "INFECTION_RATES",
+    "SSI_SITE",
+    "SSI_PER_PROCEDURES",
     "vap_rate",
     "cauti_rate",
     "bsi_rate",
+    "procedure_associated_rate",
+    "ssi_rate",
     "series",
 ]

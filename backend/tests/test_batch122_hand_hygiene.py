@@ -151,19 +151,20 @@ def test_the_coverage_report_now_serves_four_of_the_five_infection_indicators() 
     infection = next(
         family for family in coverage()["families"] if family["code"] == "infection"
     )
-    # Surgical site infection is still not reportable, so the family still says so
-    # rather than claiming the whole family.
-    assert infection["data_held"] is False
+    # Surgical site infection was still not reportable when this batch was written;
+    # B127 closed it, so the family now holds its data and serves all five.
+    assert infection["data_held"] is True
+    assert "ssi_rate" in infection["served_by"]
     assert infection["served_by"] == [
         "vap_rate",
         "cauti_rate",
         "bsi_rate",
+        "ssi_rate",
         "hand_hygiene_compliance",
     ]
-    assert "surgical site" in infection["missing_data"].lower()
-    # Hand hygiene is no longer missing, and the report must stop saying it is.
-    assert "hand hygiene compliance needs an audit" not in infection["missing_data"]
-    assert "hand hygiene audit are no longer missing" in infection["missing_data"]
+    # Hand hygiene is no longer missing, and the report must stop saying it is. B127
+    # closed the last gap, so the family names none at all now.
+    assert infection["missing_data"] is None
 
 
 # ------------------------------------------------------------------ the register table

@@ -131,12 +131,17 @@ def test_the_coverage_report_no_longer_calls_the_device_denominator_missing() ->
     infection = next(
         family for family in coverage()["families"] if family["code"] == "infection"
     )
-    # Still not reportable - there is no surveillance register - but the excuse that
-    # the denominator was missing is gone, and the family says which one it has.
-    assert infection["data_held"] is False
-    assert "device-day" in infection["missing_data"].lower()
-    assert "ventilator_days" in infection["missing_data"]
-    assert "no table records one" not in infection["missing_data"]
+    # The denominator was missing when this batch was written; B121 added the register
+    # and B127 the `ssi` site, so the family now holds its data and names no gap at
+    # all. What B120 is responsible for is the device-day half: the three device-day
+    # indicators are served, and they are what the three device-associated rates divide
+    # by - asserted here rather than in the family's prose, which no longer has any.
+    assert infection["data_held"] is True
+    assert infection["missing_data"] is None
+    from app.services.indicators import COMPUTERS
+
+    for code in ("ventilator_days", "catheter_days", "central_line_days"):
+        assert code in COMPUTERS
 
 
 # ------------------------------------------------------------------ against a database

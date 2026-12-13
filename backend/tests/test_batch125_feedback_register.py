@@ -474,7 +474,7 @@ def test_the_migration_is_the_new_head() -> None:
 def test_the_spine_carries_the_four_experience_indicators() -> None:
     from app.core.indicators import BY_CODE, INDICATORS
 
-    assert len(INDICATORS) == 42
+    assert len(INDICATORS) == 43  # B127 added ssi_rate
     for code in (
         "patient_satisfaction",
         "complaints_received",

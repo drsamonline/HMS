@@ -235,9 +235,10 @@ def test_the_report_counts_the_families_it_now_serves() -> None:
     report = coverage()
     # Six at B123; B124's consent register and B125's feedback register each moved a
     # family from partial to fully reportable, and B126's theatre list gave the
-    # outcomes family its last missing indicator (return to theatre), so it is eight
-    # today - and every one of the eleven families now holds some of its data.
-    assert report["families_fully_reportable"] == 8
+    # outcomes family its last missing indicator (return to theatre), so it was eight
+    # then - and B127's `ssi` site made the infection family the ninth. Every one of
+    # the eleven families holds some of its data.
+    assert report["families_fully_reportable"] == 9
     assert report["families_with_any_data"] == 11
     assert "patient_falls" in report["indicators_live"]
     assert "needle_stick_injuries" in report["indicators_live"]
@@ -254,8 +255,11 @@ def test_the_families_that_are_still_short_still_say_why() -> None:
     # register filled it, and the family now says so by holding its data.
     assert families["experience"].data_held is True
     assert families["experience"].missing_data is None
-    # Surgical site infection still needs procedures, which is not this table's job.
-    assert "surgical site" in families["infection"].missing_data.lower()
+    # Surgical site infection needed procedures, which was not this table's job either:
+    # B126 supplied the theatre list and B127 the `ssi` site, so the family is whole and
+    # holds its data rather than naming a gap.
+    assert families["infection"].data_held is True
+    assert families["infection"].missing_data is None
 
 
 # ------------------------------------------------------------------ the register table

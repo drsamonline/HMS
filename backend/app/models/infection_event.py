@@ -22,20 +22,38 @@ from __future__ import annotations
 
 from datetime import datetime
 
-from sqlalchemy import DateTime, ForeignKey, Integer, String, UniqueConstraint, func
+from sqlalchemy import (
+    CheckConstraint,
+    DateTime,
+    ForeignKey,
+    Integer,
+    String,
+    UniqueConstraint,
+    func,
+)
 from sqlalchemy.orm import Mapped, mapped_column
 
 from app.models.base import Base
 
 #: The sites this register can record, and the device each is associated with.
 #:
-#: ``None`` means the site is not device-associated - a surgical site infection is
-#: counted against procedures, which HHMS does not record, so it is *not* here yet.
+#: ``None`` means the site is not device-associated. A surgical site infection is
+#: counted against **procedures**, not against a device: since B126 `TheatreCase`
+#: records the cases that actually ran, so the site is recordable and its rate
+#: (`ssi_rate`) divides by `theatre_cases` rather than by device-days.
 INFECTION_SITE_DEVICES: dict[str, str | None] = {
     "vap": "ventilator",
     "cauti": "urinary_catheter",
     "bsi": "central_line",
+    "ssi": None,
 }
+
+
+def _in_list(column: str, values: tuple[str, ...]) -> str:
+    """A CHECK expression pinning ``column`` to ``values``."""
+
+    joined = ", ".join(f"'{value}'" for value in values)
+    return f"{column} IN ({joined})"
 
 
 class InfectionEvent(Base):
@@ -43,6 +61,11 @@ class InfectionEvent(Base):
 
     __tablename__ = "InfectionEvent"
     __table_args__ = (
+        # The vocabulary is a database rule, not a convention: a site string no rate
+        # selects would sit in the register and never appear in an indicator.
+        CheckConstraint(
+            _in_list("site", tuple(INFECTION_SITE_DEVICES)), name="site_known"
+        ),
         UniqueConstraint(
             "admission_id",
             "site",
@@ -58,7 +81,7 @@ class InfectionEvent(Base):
         nullable=False,
         index=True,
     )
-    #: One of ``INFECTION_SITE_DEVICES`` - ``vap``, ``cauti`` or ``bsi``.
+    #: One of ``INFECTION_SITE_DEVICES`` - ``vap``, ``cauti``, ``bsi`` or ``ssi``.
     site: Mapped[str] = mapped_column(String(16), nullable=False, index=True)
     #: The organism grown, where a culture was sent. Unknown is NULL, not "none grown".
     organism: Mapped[str | None] = mapped_column(String(120), nullable=True)

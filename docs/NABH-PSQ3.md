@@ -22,8 +22,8 @@ leaving a hospital to discover it.
 |---|---|
 | Families PSQ.3 covers | 11 |
 | Families with **any** data in HHMS | 11 |
-| Families **fully** reportable today | 8 |
-| Live indicators serving them | 37 |
+| Families **fully** reportable today | 9 |
+| Live indicators serving them | 38 |
 
 These four counts are what `backend/app/core/psq3.py` computes, not a claim made here.
 Until B126 this table had drifted from it — it still said nine families with data, six
@@ -41,7 +41,7 @@ that is typed by hand is a summary that goes stale, so the numbers now come from
 | Inpatient activity | Admissions, bed occupancy, average length of stay | **yes** | — |
 | Medication safety | Medication errors, adverse drug events, look-alike sound-alike | **yes** | — |
 | Patient safety incidents | Falls, pressure ulcers, sentinel events, wrong-patient events | **yes** | — |
-| Healthcare-associated infection | SSI, VAP, CAUTI, bloodstream infection, hand hygiene | partial | SSI, whose **denominator now exists and whose numerator does not**: `theatre_cases` counts the procedures that actually ran (B126), but `InfectionEvent.site` has no `ssi` value yet. **VAP, CAUTI, bloodstream infection and hand hygiene compliance are reportable**: `InfectionEvent` is the surveillance register (site, organism, onset date) that supplies the numerator, `ventilator_days`, `catheter_days` and `central_line_days` count the device-day denominators from the `DeviceDay` daily census, and `HandHygieneObservation` counts the opportunities and compliant moments an audit session watched |
+| Healthcare-associated infection | SSI, VAP, CAUTI, bloodstream infection, hand hygiene | **yes** | — All five report. `InfectionEvent` is the surveillance register (site, organism, onset date) and its site vocabulary is a database constraint: `vap`, `cauti`, `bsi` and, since B127, `ssi`. `ventilator_days`, `catheter_days` and `central_line_days` count the device-day denominators, `theatre_cases` counts the procedures a surgical site infection divides by, and `HandHygieneObservation` counts the opportunities and compliant moments an audit watched |
 | Clinical outcomes | Mortality, unplanned re-admission, return to theatre, DAMA | **yes** | — Mortality and DAMA are computable since `Discharge.discharge_outcome` was added, and **return to theatre** arrived with the theatre list (`TheatreCase`, B126): `return_to_theatre` counts a second operation on the same admission inside thirty days, and `return_to_theatre_rate` divides it by the procedures performed |
 | Patient experience | Satisfaction, complaints received and resolved | **yes** | — `Feedback` is the register (B125): a complaint, compliment or suggestion, how it arrived, the category a complaint carries, the rating where one was given, and whether and when it was resolved. Satisfaction is the mean of the ratings given and the count it averaged, so an unrated complaint is not a zero |
 | Staff safety | Needle-stick and sharps injuries, staff injury reporting | **yes** | — |
@@ -115,9 +115,9 @@ now enforced in code:
   measurable and a rate over it means something.
 
 The **surveillance register** — the numerator — arrived at B121: `InfectionEvent`
-records one row per diagnosed infection, with its site (`vap`, `cauti`, `bsi`), the
-organism grown and the onset date, and `vap_rate`, `cauti_rate` and `bsi_rate` divide
-those cases by the matching device-days per 1,000.
+records one row per diagnosed infection, with its site (`vap`, `cauti`, `bsi`, and
+`ssi` since B127), the organism grown and the onset date, and `vap_rate`, `cauti_rate`
+and `bsi_rate` divide those cases by the matching device-days per 1,000.
 
 The **hand hygiene audit** arrived at B122: `HandHygieneObservation` records one row per
 observation session — ward, shift, day, the opportunities the observer counted and how
@@ -127,10 +127,11 @@ per-moment table would invite an app to invent moments nobody watched. No audit 
 is `None`, zero opportunities is `None` (0/0 has no percentage), and ten moments watched
 with none performed is a real `0.0` that a dashboard must not suppress.
 
-One of the five indicators is still out of reach and the family still reports
-`data_held: false` for it: a surgical site infection divides by procedures, which HHMS
-did not record until B126 gave it `theatre_cases`. The denominator is there now; the
-numerator is not, because `InfectionEvent.site` has no `ssi` value yet.
+The fifth indicator closed at B127. A surgical site infection divides by **procedures**,
+not by a device, so it is the one site deliberately absent from the device-rate table:
+`ssi_rate` reads the register's `ssi` cases and divides them by `theatre_cases` (B126),
+per 100 operations rather than per 1,000 device-days. The family therefore reports
+`data_held: true` and names no gap at all.
 
 The rate has a third state the spine's rule does not cover. **Zero device-days is
 `None`, not `0.0`**: nobody on the device means no exposure to divide by, and printing
@@ -327,10 +328,40 @@ The two figures that could most easily lie are the ones stated most plainly:
   idle theatres. Nothing decided is `None` for the same reason: a list of future
   bookings has no cancellation rate because none has happened.
 
-What is still missing, and now stated precisely rather than as one word: the theatre's
-opening hours (so the utilisation figure is booked-time utilisation), and the `ssi`
-value in `InfectionEvent.site` — the denominator for a surgical site infection exists
-since `theatre_cases`, the numerator does not.
+What is still missing here is one thing, and it is not a table: the theatre's opening
+hours, so the utilisation figure is booked-time utilisation and not a share of a day
+length this product would have had to invent. The `ssi` value in `InfectionEvent.site`
+arrived at B127, so the surgical site infection the denominator was waiting for now
+reports.
+
+## The `ssi` site: the fifth infection indicator (B127)
+
+The infection family's last gap was one value in one column. `InfectionEvent.site` held
+`vap`, `cauti` and `bsi`, and a surgical site infection had nowhere to be recorded — so
+the family had its denominator (`theatre_cases`, B126) and no numerator.
+
+`ssi` joins the vocabulary, and the vocabulary is now a **database check** rather than a
+convention: a site string no rate selects would sit in the register and never appear in
+an indicator, which is the sort of silence a register is supposed to break. SQLite
+cannot add a constraint in place, so migration `0053_ssi_site_vocabulary` rebuilds the
+table in batch mode from an explicit definition of the old one — reflection on SQLite
+does not carry constraint names, and a rebuild that renamed the unique key or dropped an
+index would drift the schema away from the model silently.
+
+`ssi_rate` divides the register's `ssi` cases by the procedures performed, **per 100
+operations** rather than per 1,000 device-days, because that is how a surgical site
+infection is reported. It is declared outside `INFECTION_RATES` on purpose: that table
+maps a site to a device-day column, and a caller who found `ssi` in it would divide a
+wound by a device nobody was on.
+
+Two honest limits, stated rather than smoothed:
+
+* **The two halves are not the same population.** An infection that begins this month
+  may follow an operation performed last month — the same mismatch `return_to_theatre`
+  carries, and for the same reason. Both counts stay reportable beside the rate.
+* **No procedures is `None`, not `0%`.** `theatre_cases` cannot tell a theatre list that
+  was never kept from a month with no operations, so zero is read as no exposure. A case
+  recorded against zero exposure is a data problem for a person to resolve.
 
 ## What would move each family
 
@@ -363,7 +394,9 @@ Ordered by cost, cheapest first.
    are counted (`patient_days`), the register (`InfectionEvent`) supplies who was
    infected, with what and when, and the hand hygiene audit
    (`HandHygieneObservation`) supplies the compliance rate. Four of the five indicators
-   report; only SSI is left, and it needs a procedure list this product does not keep.
+   reported at the time; the fifth — surgical site infection — needed a procedure list
+   this product did not keep then, and B126 built it (`theatre_cases`), so B127's `ssi`
+   site made it five.
 6. ~~**Theatre list**~~ — done. `TheatreCase` (B126) is one row per booked case with
    the slot it was booked into and the times it actually ran: `theatre_cases` is the
    procedure count, `theatre_utilisation` the share of booked minutes used,

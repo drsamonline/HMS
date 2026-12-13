@@ -158,17 +158,18 @@ def test_the_coverage_report_now_serves_the_infection_family() -> None:
         family for family in coverage()["families"] if family["code"] == "infection"
     )
     # B121 put three of the five indicators behind a register; B122 added the hand
-    # hygiene audit as the fourth. SSI is still not reportable, so the family still
-    # says so rather than claiming the whole family. This asserts what B121 is
-    # responsible for - its three rates are served and nothing is claimed whole -
-    # and leaves the served_by list to B122's own gate.
-    assert infection["data_held"] is False
+    # hygiene audit as the fourth, and B127 the `ssi` site as the fifth - so the family
+    # is whole now and says so instead of naming a gap. This asserts what B121 is
+    # responsible for (its three rates are served) and that the register it added is
+    # no longer described as missing.
     for code in ("vap_rate", "cauti_rate", "bsi_rate"):
         assert code in infection["served_by"]
-    assert "surgical site" in infection["missing_data"].lower()
-    assert "no table records" not in infection["missing_data"]
-    # The excuse that the register did not exist is gone.
-    assert "nothing to put in the numerator" not in infection["missing_data"]
+    assert "no table records" not in (infection["missing_data"] or "")
+    # The excuse that the register did not exist is gone, on every path.
+    assert "nothing to put in the numerator" not in (infection["missing_data"] or "")
+    # The family is complete since B127, and a complete family names no gap.
+    assert infection["data_held"] is True
+    assert infection["missing_data"] is None
 
 
 # ------------------------------------------------------------------ the register table
@@ -200,9 +201,14 @@ def test_the_site_codes_are_the_ones_the_rates_select() -> None:
     from app.models.infection_event import INFECTION_SITE_DEVICES
     from app.services.indicators import INFECTION_RATES
 
-    assert sorted(INFECTION_SITE_DEVICES) == sorted(INFECTION_RATES)
-    # SSI divides by procedures, which HHMS does not record - so it is not a rate here.
-    assert "ssi" not in INFECTION_SITE_DEVICES
+    # Every device-associated rate has a site that can be recorded against it.
+    assert set(INFECTION_RATES) <= set(INFECTION_SITE_DEVICES)
+    # B127 added the one site that is NOT device-associated: a surgical site infection
+    # divides by procedures, so it is recorded here and rated by `ssi_rate`, never by a
+    # device-day column.
+    assert "ssi" in INFECTION_SITE_DEVICES
+    assert INFECTION_SITE_DEVICES["ssi"] is None
+    assert "ssi" not in INFECTION_RATES
 
 
 def test_the_migration_builds_on_the_device_census() -> None:

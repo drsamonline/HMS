@@ -127,15 +127,20 @@ def test_the_coverage_report_no_longer_calls_the_denominator_missing() -> None:
     from app.core.psq3 import PSQ3_FAMILIES
 
     families = {family.code: family for family in PSQ3_FAMILIES}
-    assert "no longer missing" in families["infection"].missing_data
+    # The infection family named the denominator as missing when this batch was written;
+    # B126 supplied the procedures and B127 the `ssi` site, so the family now holds its
+    # data and names no gap at all.
+    assert families["infection"].missing_data is None
     # B123 supplied the register patient safety was waiting for, so the family no
     # longer names a gap at all - and the bed-day denominator this batch added is
     # what its falls and pressure-ulcer rates divide by.
     assert families["patient_safety"].data_held is True
     assert families["patient_safety"].missing_data is None
     assert "patient_falls" in families["patient_safety"].served_by
-    # The infection family is still short of surgical site infection.
-    assert families["infection"].data_held is False
+    # The infection family was short of surgical site infection when this batch was
+    # written; B127 closed it, so the family now holds its data. What B119 is
+    # responsible for is the bed-day denominator, asserted above.
+    assert families["infection"].data_held is True
 
 
 # ------------------------------------------------------------------ against a database

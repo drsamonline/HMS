@@ -167,6 +167,17 @@ INDICATORS: tuple[Indicator, ...] = (
         group="safety",
     ),
     Indicator(
+        code="ssi_rate",
+        name="Surgical site infection",
+        numerator=(
+            "Infections registered at site `ssi` with an onset date inside the period"
+        ),
+        denominator="Procedures performed in the same period, per 100",
+        unit="per_100_procedures",
+        standard="NABH PSQ.3",
+        group="safety",
+    ),
+    Indicator(
         code="hand_hygiene_compliance",
         name="Hand hygiene compliance",
         numerator=(
