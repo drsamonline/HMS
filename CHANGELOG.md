@@ -1,5 +1,29 @@
 # Changelog
 
+## Unreleased — 2026-12-13
+
+**The PDF engine cannot print Hindi. It now says so, and there is a path that can.**
+
+P2-01 print-kit adoption. The plan's premise was "replace the HTML-print path with
+`Print.render(markdown, opts)`". Checked first: HMS does not need that. It already has a
+server-side PDF engine (`report_pdf.py`, ReportLab, byte-deterministic, 16 envelope kinds,
+pinned in `requirements.txt`). Swapping it for a 30 MB binary would be a regression.
+
+Reading it turned up two defects instead, both measured:
+
+| Found | Evidence | Fixed |
+|---|---|---|
+| **Every string is drawn in Helvetica.** `TTFont` is imported and never used; no font is registered, so Devanagari and Gujarati have no glyphs. A Hindi invoice prints `IIII III` where the patient's name should be — no exception, no warning | Rendered an envelope with `सोहिल मोमिन`: `get_text()` returns `IIIII IIIII`. `/BaseFont` is `Helvetica`, `Helvetica-Bold`, `ZapfDingbats` | Stated in `report_pdf.py`'s own docstring, with the reproduction. The working path is added beside it — see below. Registering a Devanagari TTF is a font-asset decision for the owner, so it was not done quietly |
+| The docstring says its contract is "locked by `tests/test_batch115_pdf_generation_qa.py`" | That file does not exist. The only `batch115` test is the release gate | Corrected in the docstring |
+
+**What was added — the path that prints the script:**
+
+- `backend/app/services/report_md.py` — a print envelope as markdown, section for section the same order `render_envelope_pdf` builds (clinical `selected_sections`, ledger `Summary` + `sections`), with a two-column table for scalars, one table for a list of records, a bullet list for a list of scalars, inline markers escaped and block markers escaped at line start.
+- `scripts/print_envelope.py` — `-o invoice.pdf`, `--size`, `--header`, `--md`, `--typ`, `--check`; exit 2 for bad input, exit 3 when print-kit or typst is missing, and a sentence in both cases.
+- `backend/tests/test_print_envelope_md.py` — 14 cases. One of them pins the defect above so that fixing `report_pdf` makes the test fail and the reason for two paths gets re-argued. The PDF case renders a real Hindi invoice and asserts `सोहिल मोमिन` is in the extracted text, not `IIII`.
+
+**Measured end to end:** `सोहिल मोमिन` and `રોગી` both survive into the PDF through print-kit; through `report_pdf` they do not.
+
 ## 0.0.3
 
 - Release cut so the tag describes the code it ships: this is the first release since 0.0.2.

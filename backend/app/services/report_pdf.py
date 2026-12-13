@@ -8,13 +8,32 @@ the remaining server-side gap: it renders any of those envelopes to a real,
 byte-reproducible PDF document via ReportLab, so reports can be archived,
 emailed, or printed without a browser.
 
-Design contract (locked by tests/test_batch115_pdf_generation_qa.py):
+Design contract (locked by tests/test_batch115_pdf_generation_qa.py — **that file
+does not exist in this repository**; the closest is
+``tests/test_batch115_secret_rotation_release_gate_qa.py``, which tests the release
+gate, not this module. Corrected 2026-12-13, P2-01):
 * One A4 portrait page per envelope section; long content flows across pages.
 * Every envelope carries ``title`` and ``generated_at`` in its header block.
 * Output is deterministic: the same envelope payload always produces the
   same PDF bytes (ReportLab metadata timestamps are pinned).
 * Unknown report types raise ``ValueError``; malformed payloads raise
   ``TypeError`` — never a silent empty document.
+
+**Known limit, measured 2026-12-13 (P2-01): this path draws in Helvetica and
+therefore cannot print an Indian script.** ``TTFont`` is imported at the top of
+this module and never used, and no font is registered, so every string goes
+through the standard-14 encoding. An envelope carrying ``रोगी नाम`` renders as
+``IIII III`` — the glyphs are absent, and ReportLab neither raises nor warns.
+Extracted with pymupdf, the patient name ``सोहिल मोमिन`` comes back as
+``IIIII IIIII``.
+
+That is a silent corruption of a printed hospital document, so it is stated here
+rather than discovered later. ``app/services/report_md.py`` renders the same
+envelopes as markdown for print-kit and typst, which do have the glyphs, and
+``scripts/print_envelope.py`` turns that into a PDF; the same envelope that
+prints ``IIII III`` here prints ``सोहिल मोमिन`` there. Fixing it *here* means
+registering a Devanagari TTF and subsetting it, which is a font-asset decision
+for the owner, not a code change to make quietly.
 """
 from __future__ import annotations
 

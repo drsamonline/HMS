@@ -50,6 +50,8 @@ High-level development milestones for HHMS — a LAN-based Homeopathic Hospital 
 - [ ] Printer hardware QA *(automated readiness locked by Batch 113; physical-paper field checklist on target hardware remains an operational task)*
 - [x] PDF generation verification *(Batch 117 — verified: server-side deterministic PDF engine `backend/app/services/report_pdf.py` (ReportLab) renders all 16 print-envelope types registered under `/api/v1/reports/*`; unknown/malformed payloads fail loudly; suite green with `reportlab` now pinned in `requirements.txt`.)*
 
+  **Limit found 2026-12-13 (P2-01): it renders in Helvetica only, so an Indian script prints as `IIII`.** `TTFont` is imported and never called. Reproduced with `सोहिल मोमिन` → `IIIII IIIII` in the extracted text. `backend/app/services/report_md.py` + `scripts/print_envelope.py` render the same envelopes through print-kit and typst, which do have the glyphs. Registering a Devanagari TTF here is an owner decision (font asset + subsetting).
+
 ## Milestone 5 – Reports ✅
 
 - [x] Statistics engine and reporting foundation ([docs/STATISTICS_ENGINE.md](docs/STATISTICS_ENGINE.md))
