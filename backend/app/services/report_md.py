@@ -74,11 +74,11 @@ def _scalar_block(value: Any) -> list[str]:
             out.append(f"### {_esc(_humanize(str(k)))}")
             out.extend(_scalar_block(v))
         if not scalars and not nested:
-            out.append("_Empty._")
+            out.append("*Empty.*")
         return out
     if isinstance(value, list):
         if not value:
-            return ["_Empty._"]
+            return ["*Empty.*"]
         if all(not isinstance(v, (dict, list)) for v in value):
             return ["\n".join(f"- {_esc(_fmt(v))}" for v in value)]
         if all(isinstance(v, dict) for v in value):
@@ -133,7 +133,8 @@ def envelope_to_markdown(envelope: dict) -> str:
 
     parts = [
         f"# {_esc(title)}",
-        f"_HHMS · {_esc(ENVELOPE_KINDS[report_type])} · generated {_esc(generated_at)}_",
+        # print-kit's emphasis is *…*, not _…_: an underscore prints literally.
+        f"*HHMS · {_esc(ENVELOPE_KINDS[report_type])} · generated {_esc(generated_at)}*",
     ]
     for name, payload in _sections(envelope):
         parts.append(f"## {_esc(_humanize(str(name)))}")
