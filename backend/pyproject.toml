@@ -37,7 +37,12 @@ dependencies = [
 [project.optional-dependencies]
 dev = [
     "pytest>=8.3,<9.0",
-    "pytest-asyncio>=0.25,<1.0",
+    # Was >=0.25,<1.0 while requirements-dev.txt said >=1.0,<2.0 — two pins for
+    # one package, so `pip install -e .[dev]` and `pip install -r
+    # requirements-dev.txt` disagreed about which plugin runs the async suite.
+    # Aligned to the range that was actually installed and run on 2026-12-14
+    # (pytest-asyncio 1.x, 11 anchor tests green).
+    "pytest-asyncio>=1.0,<2.0",
     "httpx>=0.28,<1.0",
     "ruff>=0.9,<1.0",
 ]

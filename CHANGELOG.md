@@ -1,5 +1,22 @@
 # Changelog
 
+## Unreleased — 2026-12-14 (the audit trail's head, recorded outside the database)
+
+### Implemented
+- **`services/audit_anchor.py` — the missing caller of `head_hash()`.** `audit_chain`'s own docstring names the attack it cannot see: "an attacker who recomputes every subsequent hash … why the head hash is worth recording somewhere the attacker cannot reach." `head_hash()` was written for exactly that and **called from nowhere but a test**, so a full rewrite of the trail passed every check. This appends the head to `data/audit-anchor.log` (one JSON line, append-only) and verifies the trail against it: the anchored row must still exist with the anchored hash, and the chain must still reconcile.
+- **`scripts/anchor_audit.py`** — `--record`, `--verify`, `--show`. Exit 1 when the trail does not reach its anchor.
+  - Measured end to end: 3 audit rows → `--record` → `--verify` "trail intact: 3 row(s)"; then drop the trigger, set `row_hash='recomputed'` on the anchored row → `--verify` "trail BROKEN … row 3 no longer hashes to the anchored value", **exit 1**.
+
+### Fixed
+- **Two contradictory pins for `pytest-asyncio`.** `backend/pyproject.toml` said `>=0.25,<1.0` and `backend/requirements-dev.txt` said `>=1.0,<2.0`, so `pip install -e .[dev]` and `pip install -r requirements-dev.txt` disagreed about which plugin runs the async suite — and on a bare install the whole async suite errors with "requested an async fixture … with no plugin or hook that handled it". Aligned to `>=1.0,<2.0`, the range that was installed and run here.
+
+### Tests
+- `backend/tests/test_audit_anchor.py` — 11 tests: anchoring records the head and appends without rewriting; an empty trail raises rather than anchoring nothing; a malformed anchor line is reported not skipped; an intact trail verifies; **with no anchor the chain is checked but explicitly not vouched for**; and three tamper cases that drop the trigger first — a rewritten row, a **fully recomputed trail that only the anchor catches**, and a deleted anchored row.
+
+### Deferred, with the measurement
+- **polars for reporting: declined.** `tools/polars-report-bench.py` asks the same `GROUP BY` three ways over 200,000 rows: **SQL 54 ms, polars 2.2.0 127 ms (2.3x), pandas 3.1.2 129 ms (2.4x)**. The aggregation is not the cost; every dataframe engine pays the fetch, and the fetch is exactly what a report endpoint skips. The 42 indicators in `services/indicators.py` already aggregate in SQL. Run `python3 tools/polars-report-bench.py` to reproduce.
+- **flowgger: declined as the wrong shape, with the requirement it was standing in for met above.** flowgger is a Rust collector that ships syslog/Kafka/GELF to a collector; a LAN clinic running this server has no collector to ship to. The real requirement was the unreachable head hash, and `audit_anchor` is the smallest thing that meets it.
+
 ## Unreleased — 2026-12-14 (B128)
 
 **A rate now carries the two numbers it divides, so a zero can be read.**
