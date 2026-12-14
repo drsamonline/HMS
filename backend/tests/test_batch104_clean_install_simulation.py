@@ -58,6 +58,22 @@ def _db_file(root: Path) -> Path:
     return root / "data" / "hhms.sqlite3"
 
 
+def _migration_head() -> str:
+    """The head the committed chain actually has.
+
+    These three tests used to pin the head as a literal, so adding a migration made
+    them fail while the chain was perfectly healthy - which is what happened when
+    0054_medical_document_text landed (release run 49319613533, 2026-12-14). The
+    invariant worth testing is "the installed version is THE head, and there is one
+    head", not the name of whichever migration is newest today.
+    """
+    from app.startup import migration_config
+
+    heads = ScriptDirectory.from_config(migration_config()).get_heads()
+    assert len(heads) == 1, f"the migration chain has branched: {heads}"
+    return heads[0]
+
+
 def test_prepare_runtime_bootstraps_empty_machine(clean_root: Path) -> None:
     """First launch on a clean machine creates dirs + full schema via Alembic."""
     from app.startup import prepare_runtime
@@ -84,7 +100,7 @@ def test_prepare_runtime_bootstraps_empty_machine(clean_root: Path) -> None:
             )
         }
 
-    assert version == "0053_ssi_site_vocabulary"
+    assert version == _migration_head()
     # Core domain tables must all be present after a fresh upgrade chain.
     # (Table names follow the project's declared __tablename__ values.)
     for required in (
@@ -118,7 +134,7 @@ def test_prepare_runtime_is_idempotent(clean_root: Path) -> None:
         version = conn.execute("SELECT version_num FROM alembic_version").fetchone()[0]
 
     assert after == before
-    assert version == "0053_ssi_site_vocabulary"
+    assert version == _migration_head()
 
 
 def test_migration_chain_head_matches_model_metadata(clean_root: Path) -> None:
@@ -128,7 +144,7 @@ def test_migration_chain_head_matches_model_metadata(clean_root: Path) -> None:
     run_pending_migrations()
 
     script = ScriptDirectory.from_config(migration_config())
-    assert script.get_heads() == ["0053_ssi_site_vocabulary"]
+    assert script.get_heads() == [_migration_head()]
 
     engine = create_engine(f"sqlite:///{_db_file(clean_root)}")
     with engine.connect() as conn:
