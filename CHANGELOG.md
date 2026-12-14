@@ -1,5 +1,21 @@
 # Changelog
 
+## Unreleased — 2026-12-14 (a document can be found by what it says)
+
+### Implemented
+- **`MedicalDocument.content_text`** (alembic `0054_medical_document_text`) — the extracted text of the stored file. Nullable on purpose: a scan nothing has read yet has no text, and `""` would claim it says nothing, which is a different and false statement the search reports separately. **Deliberately unindexed** — a `LIKE` with a leading wildcard cannot use a b-tree, so an index would be a false promise; the threshold for an FTS5 virtual table is measured in a test, not left as a TODO.
+- **`services/document_search.py`** — the query side. Every word required (AND, one `LIKE` per word, not one `LIKE` of the phrase — the UniRep defect), a one-character query refused with a reason rather than "no documents match", documents with no text counted separately from documents that did not match, and the snippet taken from where the match is rather than the first 80 characters.
+- **`GET /api/v1/medical-documents/search`** — declared **before** `/{document_id}`, because FastAPI matches in order and would otherwise hand "search" to the int path parameter and answer 422. Returns results plus `dropped`, `without_text`, `scanned` and `reason`.
+- **`scripts/extract_document_text.py`** — fills the column: `.txt/.md/.csv/.tsv/.json/.html` read directly, `.pdf` through `pypdf` and `.docx` through `python-docx` **if installed**, and a refusal by name with the reason when they are not. `--id`, `--all`, `--limit`, `--force`, `--dry-run`; exit 1 when any document could not be read.
+
+### Fixed
+- **A corrupt PDF would have stopped a whole sweep with a traceback.** `pypdf` raises `PdfStreamError` from deep inside the reader; every reader now runs behind a guard that turns any failure into one line naming the file.
+- **The lint ratchet dropped with the work:** 1185 → **1183**, because sorting the imports in the files this touched removed two findings. Lowered, never raised.
+
+### Tests
+- `backend/tests/test_document_search.py` — 18 cases against a **really migrated** database, so 0054 is exercised rather than assumed: the column exists, a document with no text is `NULL` not `""`, two words need not be adjacent or in order, one missing word is a no-match (not a refusal), `5%` is a character and not a wildcard, a more frequent match ranks first, `patient_id` narrows the scope, and the endpoint resolves to the search handler rather than to `/{id}`.
+- **The FTS5 decision is a measurement:** 250 documents of ~2 kB search in under 250 ms, asserted. If that ever fails, the answer is an FTS5 table over this column and the number that justified it is in the test.
+
 ## Unreleased — 2026-12-14 (the audit trail's head, recorded outside the database)
 
 ### Implemented

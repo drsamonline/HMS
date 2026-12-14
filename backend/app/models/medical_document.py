@@ -108,6 +108,15 @@ class MedicalDocument(Base):
         nullable=True,
     )
 
+    #: The extracted text of the stored file, so a document can be searched by
+    #: what it says rather than by its title. Nullable on purpose: a scan nothing
+    #: has read yet has no text, and "" would claim it says nothing.
+    #: Deliberately unindexed — see alembic 0054 and services/document_search.py.
+    content_text: Mapped[str | None] = mapped_column(
+        Text,
+        nullable=True,
+    )
+
     created_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True),
         nullable=False,

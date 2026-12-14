@@ -1,3 +1,5 @@
-# Findings at the introduction of this gate. Lower it when you fix something;
+# Findings at the introduction of this gate. Lowered 1185 -> 1183 on
+# 2026-12-14: two findings in the files P1-12 touched were fixed by an import
+# sort, so the ratchet drops with them. Lower it when you fix something;
 # never raise it to get a green run.
-1185
+1183

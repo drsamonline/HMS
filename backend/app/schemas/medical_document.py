@@ -1,8 +1,12 @@
 """HHMS Medical Document schemas."""
 from __future__ import annotations
+
 from datetime import datetime
+
 from pydantic import Field
+
 from app.schemas.base import BaseSchema
+
 
 class MedicalDocumentCreate(BaseSchema):
     patient_id: int = Field(gt=0)
@@ -43,4 +47,39 @@ class MedicalDocumentRead(BaseSchema):
     created_at: datetime
     updated_at: datetime
 
-__all__ = ["MedicalDocumentCreate", "MedicalDocumentUpdate", "MedicalDocumentRead"]
+class MedicalDocumentSearchHit(BaseSchema):
+    """One document that matched, with the part of it that matched."""
+
+    id: int
+    patient_id: int
+    document_number: str
+    document_type: str
+    document_title: str
+    document_date: datetime
+    snippet: str
+    matched: list[str]
+
+
+class MedicalDocumentSearchResponse(BaseSchema):
+    """Results, plus what the answer is not.
+
+    ``without_text`` and ``scanned`` are the difference between "no document
+    mentions this" and "nothing has read these documents yet" — the second is a
+    fact about the register, not about the patient.
+    """
+
+    query: str
+    results: list[MedicalDocumentSearchHit]
+    dropped: list[str] = []
+    without_text: int = 0
+    scanned: int = 0
+    reason: str = ""
+
+
+__all__ = [
+    "MedicalDocumentCreate",
+    "MedicalDocumentRead",
+    "MedicalDocumentSearchHit",
+    "MedicalDocumentSearchResponse",
+    "MedicalDocumentUpdate",
+]
