@@ -15,6 +15,7 @@ Author  : Dr. Sohil Momin
 
 from __future__ import annotations
 
+from collections.abc import Awaitable, Callable
 from datetime import UTC, datetime, timedelta
 
 from sqlalchemy import func, select
@@ -287,6 +288,10 @@ _DEVICE_COLUMNS = {
     "central_line_days": DeviceDay.central_line,
 }
 
+#: The indicators whose report carries its own numerator and denominator, not just the
+#: quotient. Filled below, once the readers it delegates to exist.
+INFECTION_PARTS: dict[str, Callable[..., Awaitable[dict]]] = {}
+
 
 def device_associated_rate(cases: int, device_days: float | None) -> float | None:
     """Infections per 1,000 device-days, or ``None`` when there is nothing to divide by.
@@ -348,32 +353,62 @@ async def _infection_cases(
     )
 
 
-async def _infection_rate(
+async def _infection_parts(
     db: AsyncSession, start: datetime, end: datetime, site: str
-) -> float | None:
-    """Cases over device-days for one site: the numerator the register supplies."""
+) -> dict:
+    """The two halves behind one infection rate, read once.
+
+    A rate is a quotient, and a quotient printed alone cannot be checked: 0.0 per 1,000
+    device-days is a ward that had no infection over a real exposure, and it is also
+    what a rate looks like when nobody was on the device. `count_infection_cases` has
+    always said "the report carries the case count and the exposure separately"; this
+    is the function that supplies both, so `compute()` can print them beside the rate.
+
+    Read together, never separately: the value and its two halves come from one call,
+    so a report cannot show a rate computed against one denominator beside an exposure
+    read a moment later.
+    """
 
     cases = await _infection_cases(db, start, end, site)
-    days = await _device_days(db, start, end, _DEVICE_COLUMNS[INFECTION_RATES[site]])
-    return device_associated_rate(cases, days)
+    if site == SSI_SITE:
+        exposure = await theatre_cases(db, start, end)
+        exposure_name, per = "procedures", SSI_PER_PROCEDURES
+    else:
+        column = INFECTION_RATES[site]
+        exposure = await _device_days(db, start, end, _DEVICE_COLUMNS[column])
+        exposure_name, per = column, 1000
+    return {
+        "cases": cases,
+        "exposure": exposure,
+        "exposure_name": exposure_name,
+        "per": per,
+    }
+
+
+def _rate_from_parts(parts: dict) -> float | None:
+    """The quotient of one parts pair, by the denominator it actually divides by."""
+
+    if parts["per"] == SSI_PER_PROCEDURES:
+        return procedure_associated_rate(parts["cases"], parts["exposure"])
+    return device_associated_rate(parts["cases"], parts["exposure"])
 
 
 async def vap_rate(db: AsyncSession, start: datetime, end: datetime) -> float | None:
     """Ventilator-associated pneumonia, per 1,000 ventilator-days."""
 
-    return await _infection_rate(db, start, end, "vap")
+    return _rate_from_parts(await _infection_parts(db, start, end, "vap"))
 
 
 async def cauti_rate(db: AsyncSession, start: datetime, end: datetime) -> float | None:
     """Catheter-associated urinary infection, per 1,000 catheter-days."""
 
-    return await _infection_rate(db, start, end, "cauti")
+    return _rate_from_parts(await _infection_parts(db, start, end, "cauti"))
 
 
 async def bsi_rate(db: AsyncSession, start: datetime, end: datetime) -> float | None:
     """Bloodstream infection, per 1,000 central-line days."""
 
-    return await _infection_rate(db, start, end, "bsi")
+    return _rate_from_parts(await _infection_parts(db, start, end, "bsi"))
 
 
 def procedure_associated_rate(cases: int, procedures: int | None) -> float | None:
@@ -405,9 +440,19 @@ async def ssi_rate(db: AsyncSession, start: datetime, end: datetime) -> float | 
     it. Both counts stay reportable beside the rate so the mismatch is visible.
     """
 
-    cases = await _infection_cases(db, start, end, SSI_SITE)
-    procedures = await theatre_cases(db, start, end)
-    return procedure_associated_rate(cases, procedures)
+    return _rate_from_parts(await _infection_parts(db, start, end, SSI_SITE))
+
+
+#: One entry per infection rate: the same read `compute()` uses, so the halves and the
+#: quotient cannot come from two different moments.
+INFECTION_PARTS.update(
+    {
+        "vap_rate": lambda db, start, end: _infection_parts(db, start, end, "vap"),
+        "cauti_rate": lambda db, start, end: _infection_parts(db, start, end, "cauti"),
+        "bsi_rate": lambda db, start, end: _infection_parts(db, start, end, "bsi"),
+        "ssi_rate": lambda db, start, end: _infection_parts(db, start, end, SSI_SITE),
+    }
+)
 
 
 def count_incidents(
@@ -1309,8 +1354,15 @@ async def compute(db: AsyncSession, code: str, start: datetime, end: datetime) -
     """One indicator's value for a period, with its definition attached."""
 
     indicator = BY_CODE[code]
-    value = await COMPUTERS[code](db, start, end)
-    return {
+    parts = None
+    if code in INFECTION_PARTS:
+        # One read supplies the rate and the two halves it divides, so a report can
+        # never print a quotient beside a denominator from a different moment.
+        parts = await INFECTION_PARTS[code](db, start, end)
+        value = _rate_from_parts(parts)
+    else:
+        value = await COMPUTERS[code](db, start, end)
+    report = {
         "code": indicator.code,
         "name": indicator.name,
         "numerator": indicator.numerator,
@@ -1322,6 +1374,9 @@ async def compute(db: AsyncSession, code: str, start: datetime, end: datetime) -
         # None is not zero: it means there was nothing to divide by.
         "available": value is not None,
     }
+    if parts is not None:
+        report["parts"] = parts
+    return report
 
 
 def month_periods(end: datetime, months: int) -> list[tuple[datetime, datetime]]:
@@ -1384,6 +1439,7 @@ __all__ = [
     "device_days_from_census",
     "device_associated_rate",
     "count_infection_cases",
+    "INFECTION_PARTS",
     "consent_coverage",
     "consent_coverage_inpatient",
     "consents_recorded",

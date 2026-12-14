@@ -33,6 +33,8 @@ class IndicatorRead(BaseModel):
     group: str
     value: float | None
     available: bool
+    #: For a rate: the cases and the exposure it divides, when the indicator has them.
+    parts: dict | None = None
 
 
 def _period(start: str | None, end: str | None) -> tuple[datetime, datetime]:
@@ -129,6 +131,8 @@ class SeriesPoint(BaseModel):
     end: str
     value: float | None
     available: bool
+    #: For a rate: the cases and the exposure it divides, when the indicator has them.
+    parts: dict | None = None
 
 
 @router.get(
