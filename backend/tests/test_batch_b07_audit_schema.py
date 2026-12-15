@@ -17,6 +17,8 @@ from pathlib import Path
 
 import pytest
 
+from alembic.script import ScriptDirectory
+
 from app.models.audit_log import AuditLog
 
 REQUIRED_COLUMNS = {
@@ -126,7 +128,14 @@ def test_migration_creates_the_columns(bootstrapped_db: Path) -> None:
 
     missing = REQUIRED_COLUMNS - columns
     assert not missing, f"migration did not create {sorted(missing)}"
-    assert version == "0053_ssi_site_vocabulary"
+
+    # The head is read from the committed chain, not pinned: a literal here made
+    # every new migration a red suite (0054_medical_document_text, 2026-12-14).
+    from app.startup import migration_config
+
+    heads = ScriptDirectory.from_config(migration_config()).get_heads()
+    assert len(heads) == 1, f"the migration chain has branched: {heads}"
+    assert version == heads[0]
 
 
 def test_migration_and_model_agree(bootstrapped_db: Path) -> None:
