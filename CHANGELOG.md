@@ -1,5 +1,19 @@
 # Changelog
 
+## Unreleased — 2026-12-15 (the rate's two halves are on the page)
+
+### Implemented
+- **`frontend/js/ui/indicator-format.js`** — the wording for a rate's two halves, as a module with no imports and no DOM so it can be proven by running it. `partsSentence()` says `2 cases ÷ 1,240 ventilator-days`; `noValueLabel()` says which kind of nothing a missing value is.
+- **The indicator card renders `parts`.** B128 gave every infection rate a `cases`/`exposure`/`exposure_name`/`per` report and the API carried it, but no screen showed it, so `0.0` per 1,000 ventilator-days still read as a rate whether the ward had no infection or nobody was ever on the ventilator. The card now prints the halves under the quotient, and a rate with no halves renders exactly the card it rendered before.
+
+### Fixed
+- **`null` exposure and `0` exposure are two different sentences on the screen.** `null` — the census was never kept — reads `no ventilator-days recorded`; `0` — the census was kept and nobody was on the device — reads `0 ventilator-days`. Before this, both read `no data`, which is the same lie B128 fixed in the payload.
+- The empty value is escaped rather than interpolated raw, because it is now a sentence built from server data.
+
+### Tests
+- `backend/tests/test_batch129_indicator_parts_screen.py` — 11 cases: the module has no DOM and no imports, the dashboard asks it rather than wording the sentence itself, the card carries the parts line and escapes it, and the five wordings are executed in node against the real file. Five mutations were each proven red on its own test (drop the null-exposure branch; force the plural; collapse `noValueLabel` to `no data`; drop the card's parts line; stop humanising the exposure name).
+- Suite **1525 → 1536 passed**, 3 skipped, with the same 8 failures `main` has on a pristine clone (`test_batch104_clean_install_simulation`, `test_batch_b07_audit_schema`, `test_batch_b49_api_reference` — environment: no Postgres, and the committed API reference predates them). Lint ratchet holds at **1183**.
+
 ## Unreleased — 2026-12-14 (a document can be found by what it says)
 
 ### Implemented

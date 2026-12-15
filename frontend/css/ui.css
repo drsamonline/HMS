@@ -192,6 +192,7 @@
 .ind-value { font-size: var(--text-xl); font-weight: 700; color: var(--ink-strong); }
 .ind-value small { font-size: var(--text-sm); font-weight: 400; color: var(--ink-muted); margin-left: 2px; }
 .ind-value-empty { font-size: var(--text-base); font-weight: 400; color: var(--ink-faint); font-style: italic; }
+.ind-parts { margin: 2px 0 0; font-size: var(--text-xs); color: var(--ink-muted); font-variant-numeric: tabular-nums; }
 .ind-trend { min-height: 28px; }
 .spark-empty { font-size: var(--text-xs); color: var(--ink-faint); font-style: italic; }
 .ind-definition { margin: 0; font-size: var(--text-xs); color: var(--ink-muted); display: flex; flex-direction: column; gap: 2px; }

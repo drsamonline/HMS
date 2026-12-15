@@ -9,6 +9,7 @@
  */
 
 import { escapeHtml } from "./dialog.js";
+import { noValueLabel, partsSentence } from "./indicator-format.js";
 import { errorState, loadingState } from "./states.js";
 import { sparkline } from "./sparkline.js";
 
@@ -21,7 +22,9 @@ function token() {
 }
 
 function formatValue(row) {
-  if (!row.available) return `<span class="ind-value ind-value-empty">no data</span>`;
+  if (!row.available) {
+    return `<span class="ind-value ind-value-empty">${escapeHtml(noValueLabel(row))}</span>`;
+  }
   const value = row.value;
   if (row.unit === "percent") return `<span class="ind-value">${value.toFixed(1)}<small>%</small></span>`;
   if (row.unit === "ratio") return `<span class="ind-value">${value.toFixed(2)}</span>`;
@@ -36,6 +39,7 @@ function card(row, series) {
         ${row.standard ? `<span class="ind-standard">${escapeHtml(row.standard)}</span>` : ""}
       </header>
       ${formatValue(row)}
+      ${partsSentence(row.parts) ? `<p class="ind-parts">${escapeHtml(partsSentence(row.parts))}</p>` : ""}
       <div class="ind-trend">${series ? sparkline(series) : ""}</div>
       <p class="ind-definition">
         <span class="ind-num">${escapeHtml(row.numerator)}</span>
