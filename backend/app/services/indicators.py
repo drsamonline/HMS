@@ -1410,15 +1410,20 @@ async def series(
     indicator = BY_CODE[code]
     points = []
     for start, finish in month_periods(end, months):
-        value = await COMPUTERS[code](db, start, finish)
-        points.append(
-            {
-                "start": start.date().isoformat(),
-                "end": finish.date().isoformat(),
-                "value": value,
-                "available": value is not None,
-            }
-        )
+        # `compute()` and not `COMPUTERS[...]`: a trend point is a quotient too, and
+        # `SeriesPoint.parts` has always promised the cases and the exposure beside it
+        # while this loop sent `None` for every month. One read per month supplies
+        # both, so a point cannot pair a rate with a denominator from another moment.
+        report = await compute(db, code, start, finish)
+        point = {
+            "start": start.date().isoformat(),
+            "end": finish.date().isoformat(),
+            "value": report["value"],
+            "available": report["available"],
+        }
+        if report.get("parts") is not None:
+            point["parts"] = report["parts"]
+        points.append(point)
     return points
 
 

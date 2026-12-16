@@ -107,18 +107,24 @@ async def monthly_return(
             continue
 
         indicator = BY_CODE[indicator_code]
-        value = await indicators.COMPUTERS[indicator_code](db, start, end)
-        duties.append(
-            {
-                "code": code,
-                "label": label,
-                "standard": standard,
-                "value": value,
-                "unit": indicator.unit,
-                "available": value is not None,
-                "source": f"indicator {indicator_code}",
-            }
-        )
+        # `compute()` rather than `COMPUTERS[...]`: for a rate it reads the quotient
+        # and the two halves it divides in ONE pass, so the return cannot carry a
+        # number beside a denominator from a different moment. `COMPUTERS[...]` gives
+        # the value alone, which is how the filed return came to show a bare `0.0`.
+        report = await indicators.compute(db, indicator_code, start, end)
+        duty = {
+            "code": code,
+            "label": label,
+            "standard": standard,
+            "value": report["value"],
+            "unit": indicator.unit,
+            "available": report["available"],
+            "source": f"indicator {indicator_code}",
+        }
+        if report.get("parts") is not None:
+            # The exposure travels with the rate into the document the hospital files.
+            duty["parts"] = report["parts"]
+        duties.append(duty)
 
     return {
         "period": {"start": start.date().isoformat(), "end": end.date().isoformat()},

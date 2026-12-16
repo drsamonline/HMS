@@ -1,5 +1,15 @@
 # Changelog
 
+## Unreleased — 2026-12-16 (a rate is never filed without its two halves)
+
+### Fixed
+- **`services/indicators.py` — a trend point answers the halves its schema promised.** `SeriesPoint.parts` has carried the comment *"For a rate: the cases and the exposure it divides, when the indicator has them"* since it was written, and `series()` built every point from `COMPUTERS[code]` and never sent one: six months of `vap_rate` answered `parts: null` on every point. Each month is now read through `compute()`, the one path that returns the quotient and the two halves it divides from a single pass, so a point cannot pair a rate with a denominator read at a different moment — the rule B128 set for the single-indicator report, held month by month.
+- **`services/compliance_return.py` — the NCH return carries the exposure beside the rate.** `monthly_return()` called `COMPUTERS[indicator_code]` and took `value`, so any rate duty on the document a hospital files would have gone onto it as a bare number. It reads through `compute()` and attaches `parts` when the indicator has them. No duty in the shipped return is a rate today, so the filed document is unchanged in content; the code path is what changed, and it is proven by putting a rate duty in the table the loop reads.
+
+### Tests
+- `backend/tests/test_batch130_rate_halves_in_documents.py` — 11 cases: a rate trend point carries `cases`/`exposure`/`exposure_name`/`per`; its value equals `_rate_from_parts(parts)`, so the quotient is the one its own halves give; an unkept census is `exposure: None` (B120's rule, carried into the trend) and a census kept with nobody on the device is a real `0.0`, both with `value: None`; a count indicator's point grows no `parts` key; the return carries the halves for a rate duty and grows none for a count duty; and both producers read through `compute()` rather than `COMPUTERS[...]`. Five mutations were each proven red on its own test (the trend reading the value alone; the point never carrying its halves; every point growing a `parts` key; the return reading the value alone; the return never carrying its halves).
+- Suite **1536 → 1547 passed**, 3 skipped, with the same 8 failures `main` has on a pristine clone (`test_batch104_clean_install_simulation`, `test_batch_b07_audit_schema`, `test_batch_b49_api_reference` — environment: no Postgres, and the committed API reference predates them). Lint ratchet holds at **1183**.
+
 ## Unreleased — 2026-12-15 (the rate's two halves are on the page)
 
 ### Implemented
