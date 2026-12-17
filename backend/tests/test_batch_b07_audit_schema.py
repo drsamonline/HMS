@@ -22,7 +22,6 @@ from app.models.audit_log import AuditLog
 def _chain_head() -> str:
     """The head the migration scripts declare - not a revision number pinned by hand."""
     from alembic.script import ScriptDirectory
-
     from app.startup import migration_config
 
     heads = ScriptDirectory.from_config(migration_config()).get_heads()
