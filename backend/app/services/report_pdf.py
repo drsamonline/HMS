@@ -73,6 +73,8 @@ ENVELOPE_KINDS: dict[str, str] = {
     "opd_queue_summary_print": "OPD Queue Daily Summary",
     "ward_occupancy_print": "Ward Occupancy Summary",
     "investigation_billing_reconciliation_print": "Investigation Billing Reconciliation",
+    # B130: the return a hospital files, which had no printable document at all.
+    "nch_return_print": "NCH Monthly Return",
 }
 
 _LABEL_RE = re.compile(r"(?<!^)(?=[A-Z])")
@@ -168,14 +170,24 @@ def _is_empty(v: Any) -> bool:
     return v is None or v == "" or v == {} or v == []
 
 
+def _flat_text(value: Any) -> str:
+    """One JSON value as one line of prose, however deeply it is nested.
+
+    B131: this used to stop at the first level, so a list of dicts nested inside a dict
+    was handed to ``_fmt`` and printed as a Python repr — ``{'measure': 'Complaints'}``
+    — on a document a hospital files. Every level is now read the same way.
+    """
+    if isinstance(value, dict):
+        return "; ".join(f"{_humanize(str(k))}: {_flat_text(v)}" for k, v in value.items())
+    if isinstance(value, list):
+        return "; ".join(_flat_text(v) for v in value)
+    return _fmt(value)
+
+
 def _inline(value: Any, styles: dict):
     if isinstance(value, (dict, list)):
         # Nested structures render as compact key=value text inline.
-        if isinstance(value, dict):
-            parts = "; ".join(f"{_humanize(str(k))}: {_fmt(v)}" for k, v in value.items())
-        else:
-            parts = "; ".join(_fmt(v) for v in value)
-        return Paragraph(parts or "-", styles["field_val"])
+        return Paragraph(_flat_text(value) or "-", styles["field_val"])
     return Paragraph(_fmt(value), styles["field_val"])
 
 

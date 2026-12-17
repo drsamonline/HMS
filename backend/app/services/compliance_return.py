@@ -20,7 +20,7 @@ Author  : Dr. Sohil Momin
 
 from __future__ import annotations
 
-from datetime import datetime
+from datetime import UTC, datetime
 
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -144,4 +144,56 @@ async def monthly_return(
     }
 
 
-__all__ = ["NCH_RETURN", "QCI_GAPS", "monthly_return"]
+async def nch_return_envelope(
+    db: AsyncSession, start: datetime, end: datetime
+) -> dict:
+    """The NCH return as a print envelope, so the document can be filed as a PDF.
+
+    ``monthly_return()`` returns the figures; the server's PDF engine renders print
+    envelopes and had no kind for this document, so the one thing a hospital has to
+    *file* was the one thing it could not print. The payload is the same return,
+    re-shaped for the renderer and nothing else:
+
+    * a duty the record cannot answer says ``not recorded`` instead of printing ``-``
+      beside a figure that looks like a zero;
+    * the QCI section travels with it and stays marked, so a section that cannot be
+      answered is never mistaken for one that passed.
+
+    The QCI gaps stay a nested list inside the section they belong to, which is the
+    shape that found the renderer defect B131 also closes: a list nested inside a dict
+    used to print as a Python ``dict`` repr on the page.
+    """
+
+    document = await monthly_return(db, start, end)
+
+    duties = []
+    for duty in document["duties"]:
+        row = {
+            "duty": duty["label"],
+            "standard": duty["standard"],
+            "value": duty["value"],
+            "unit": duty["unit"],
+            "status": "recorded" if duty["available"] else "not recorded",
+        }
+        duties.append(row)
+
+    return {
+        "report_type": "nch_return_print",
+        "title": f"NCH monthly return — {document['period']['start']} to {document['period']['end']}",
+        "generated_at": datetime.now(UTC),
+        "data": {
+            "period": document["period"],
+            "duties": duties,
+            "qci": {
+                "supported": "no",
+                "note": document["qci"]["note"],
+                "measures_not_held": [
+                    {"measure": gap["name"], "why_it_cannot_be_answered": gap["reason"]}
+                    for gap in document["qci"]["gaps"]
+                ],
+            },
+        },
+    }
+
+
+__all__ = ["NCH_RETURN", "QCI_GAPS", "monthly_return", "nch_return_envelope"]

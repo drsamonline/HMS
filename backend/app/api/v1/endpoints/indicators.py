@@ -13,6 +13,7 @@ from __future__ import annotations
 from datetime import UTC, datetime, timedelta
 
 from fastapi import APIRouter, Depends, HTTPException, Query
+from fastapi.responses import Response
 from pydantic import BaseModel
 
 from app.core.indicators import BY_CODE, GROUPS
@@ -101,6 +102,35 @@ async def nch_monthly_return(
 
     from_date, to_date = _period(start, end)
     return await monthly_return(db, from_date, to_date)
+
+
+@router.get(
+    "/nch-return/pdf",
+    dependencies=[Depends(require("reporting.export"))],
+)
+async def nch_monthly_return_pdf(
+    db: DatabaseSession,
+    start: str | None = Query(default=None),
+    end: str | None = Query(default=None),
+) -> Response:
+    """The same return as an A4 PDF — the document the hospital actually files.
+
+    The return was viewable and printable from the browser, and there was no server
+    artifact of it: the PDF engine renders print envelopes and had no kind for this
+    one. A rate in this document carries its two halves in words, so a filed `0.0`
+    says whether the ward had no infection or nobody was ever on the device.
+    """
+
+    from app.api.v1.endpoints.report_pdf import pdf_response
+    from app.services.compliance_return import nch_return_envelope
+    from app.services.report_pdf import render_envelope_pdf
+
+    from_date, to_date = _period(start, end)
+    envelope = await nch_return_envelope(db, from_date, to_date)
+    pdf_bytes = render_envelope_pdf(envelope)
+    period = envelope["data"]["period"]
+    name = f"nch-return-{period['start']}-to-{period['end']}.pdf"
+    return pdf_response(pdf_bytes, name)
 
 
 @router.get(

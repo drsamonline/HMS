@@ -8,11 +8,11 @@
 from __future__ import annotations
 
 from fastapi import APIRouter, Depends, HTTPException, status
-from fastapi.responses import FileResponse
+from fastapi.responses import FileResponse, Response
 
 from app.dependencies.auth import CurrentUserDependency
-from app.dependencies.permissions import require
 from app.dependencies.database import DatabaseSession
+from app.dependencies.permissions import require
 from app.schemas.report_pdf import (
     PdfRenderRequest,
     ReportScheduleCreate,
@@ -25,6 +25,16 @@ from app.services.report_pdf import ENVELOPE_KINDS, render_envelope_pdf
 from app.services.report_scheduler import report_scheduler_service, scheduled_reports_dir
 
 router = APIRouter(prefix="/reports", tags=["Reports"])
+
+
+def pdf_response(pdf_bytes: bytes, filename: str) -> Response:
+    """One A4 PDF, rendered in memory, as the attachment the caller asked for."""
+
+    return Response(
+        content=pdf_bytes,
+        media_type="application/pdf",
+        headers={"Content-Disposition": f'attachment; filename="{filename}"'},
+    )
 
 
 def actor_id(user: CurrentUserDependency) -> int:
@@ -40,18 +50,16 @@ async def pdf_envelope_types(_: CurrentUserDependency) -> dict:
 @router.post("/pdf", dependencies=[Depends(require("reporting.export"))])
 async def render_pdf(
     payload: PdfRenderRequest, _: CurrentUserDependency
-) -> FileResponse:
+) -> Response:
     """Render a prepared print envelope into an A4 portrait PDF document."""
     try:
         pdf_bytes = render_envelope_pdf(payload.envelope)
     except ValueError as exc:
         raise HTTPException(status.HTTP_422_UNPROCESSABLE_ENTITY, detail=str(exc)) from exc
-    return FileResponse(
-        None,
-        media_type="application/pdf",
-        filename="hhms-report.pdf",
-        content=pdf_bytes,
-    )
+    # B131: this was a FileResponse(None, content=...) — and FileResponse has no
+    # `content` parameter, so every call to this route raised TypeError instead of
+    # returning a PDF. The bytes are in memory, so they belong in a Response.
+    return pdf_response(pdf_bytes, "hhms-report.pdf")
 
 
 # ---------------------------------------------------------------------------
@@ -148,4 +156,4 @@ async def download_artifact(job_id: int, name: str, db: DatabaseSession, user: C
     return FileResponse(target, media_type="application/pdf", filename=name)
 
 
-__all__ = ["router", "schedule_router"]
+__all__ = ["pdf_response", "router", "schedule_router"]

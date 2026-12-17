@@ -1,5 +1,16 @@
 # Changelog
 
+## Unreleased — 2026-12-18 (the return a hospital files is a document it can print)
+
+### Fixed
+- **`backend/app/api/v1/endpoints/report_pdf.py` — `POST /reports/pdf` answered `TypeError`, not a PDF.** The route every client uses to turn a prepared print envelope into a document built `FileResponse(None, media_type=..., filename=..., content=pdf_bytes)`, and `FileResponse` has no `content` parameter — so the call raised before any bytes were returned. The rendered PDF is in memory, so it is now a `Response` with `Content-Type: application/pdf` and an attachment `Content-Disposition`, through one `pdf_response()` both routes use. Measured on `main`: `FileResponse.__init__() got an unexpected keyword argument 'content'`.
+- **`backend/app/services/report_pdf.py` — a list nested inside a dict printed a Python `dict` repr on the page.** `_inline()` flattened one level, so the NCH return's QCI section — a list of `{measure, why}` dicts inside a dict — reached a filed document as `{'measure': 'Patient satisfaction', 'why': 'No feedback register.'}`. `_flat_text()` now reads every level the same way: `Measure: Patient satisfaction; Why: No feedback register.`
+
+### Added
+- **`GET /api/v1/indicators/nch-return/pdf` — the NCH monthly return as an A4 PDF.** The return is the one document a homoeopathy hospital has to file, and the server's PDF engine registered sixteen envelope kinds and none of them was this one: the browser's print button printed a web page and there was no artifact to attach or archive. The envelope kind is `nch_return_print`, the payload is `compliance_return.nch_return_envelope()` built from `monthly_return()` — the same four duties, the same standards, the same marked QCI section — and a duty the record cannot answer prints `not recorded` rather than a `-` that reads as a zero. `reporting.export` gates it; the generic `POST /reports/pdf` route accepts the kind, so a client can prepare it too.
+- **`frontend/js/ui/compliance-return.js` — a `Download PDF` button beside `Print`.** It fetches the same period's server document, so the filed copy and the screen are the same return; a failure says the server's status rather than downloading an empty file.
+- **`backend/tests/test_batch131_nch_return_print.py`** — 16 tests: the envelope's four duties and their standards, `recorded`/`not recorded`, the QCI section travelling marked, the PDF's own text (the period, each standard, the QCI gaps in words, no `{`), byte-determinism, the endpoint's status and content type, its refusal without a session, the kind through `POST /reports/pdf`, and every registered kind still rendering. Five mutations each red on its own test (one-level flattening, `FileResponse(content=)`, a hard-coded `recorded`, an empty QCI list, an unregistered kind).
+
 ## Unreleased — 2026-12-17 (an empty state says what is missing)
 
 ### Fixed

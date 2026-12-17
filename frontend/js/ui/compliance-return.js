@@ -59,7 +59,10 @@ export async function renderComplianceReturn(host, period = {}) {
     <section class="print-preview-shell">
       <div class="print-toolbar no-print">
         <div><strong>${escapeHtml(data.title)}</strong><span class="print-count">${escapeHtml(data.period.start)} to ${escapeHtml(data.period.end)}</span></div>
-        <div class="button-row"><button id="return-print">Print</button></div>
+        <div class="button-row">
+          <button id="return-pdf">Download PDF</button>
+          <button id="return-print">Print</button>
+        </div>
       </div>
       <article class="print-document">
         <header class="print-header">
@@ -90,4 +93,36 @@ export async function renderComplianceReturn(host, period = {}) {
 
   const printButton = host.querySelector("#return-print");
   if (printButton) printButton.addEventListener("click", () => window.print());
+
+  const pdfButton = host.querySelector("#return-pdf");
+  if (pdfButton) {
+    pdfButton.addEventListener("click", async () => {
+      // The server renders this document too, so a filed copy is the same return the
+      // screen shows — including the rate's two halves, which the PDF says in words.
+      pdfButton.disabled = true;
+      try {
+        const response = await fetch(`/api/v1/indicators/nch-return/pdf?${params}`, {
+          credentials: "same-origin",
+          headers: token() ? { Authorization: `Bearer ${token()}` } : {},
+        });
+        if (!response.ok) throw new Error(`The server answered ${response.status}.`);
+        const blob = await response.blob();
+        const url = URL.createObjectURL(blob);
+        const link = document.createElement("a");
+        link.href = url;
+        link.download = `nch-return-${data.period.start}-to-${data.period.end}.pdf`;
+        document.body.appendChild(link);
+        link.click();
+        link.remove();
+        URL.revokeObjectURL(url);
+      } catch (error) {
+        host.querySelector(".print-toolbar").insertAdjacentHTML(
+          "beforeend",
+          `<p class="print-empty">${escapeHtml(error.message)}</p>`,
+        );
+      } finally {
+        pdfButton.disabled = false;
+      }
+    });
+  }
 }
