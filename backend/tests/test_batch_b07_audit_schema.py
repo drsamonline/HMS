@@ -19,6 +19,16 @@ import pytest
 
 from app.models.audit_log import AuditLog
 
+def _chain_head() -> str:
+    """The head the migration scripts declare - not a revision number pinned by hand."""
+    from alembic.script import ScriptDirectory
+
+    from app.startup import migration_config
+
+    heads = ScriptDirectory.from_config(migration_config()).get_heads()
+    assert len(heads) == 1, f"the migration chain has {len(heads)} heads: {heads}"
+    return heads[0]
+
 REQUIRED_COLUMNS = {
     "id",
     "user_id",
@@ -126,7 +136,7 @@ def test_migration_creates_the_columns(bootstrapped_db: Path) -> None:
 
     missing = REQUIRED_COLUMNS - columns
     assert not missing, f"migration did not create {sorted(missing)}"
-    assert version == "0053_ssi_site_vocabulary"
+    assert version == _chain_head()
 
 
 def test_migration_and_model_agree(bootstrapped_db: Path) -> None:
