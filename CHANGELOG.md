@@ -1,5 +1,19 @@
 # Changelog
 
+## Unreleased — 2026-12-17 (an empty state says what is missing)
+
+### Fixed
+- **`frontend/js/mrd.js` — the empty state is words, not a control byte.** The module shipped two literal C0 bytes, `0x01` and `0x02`, where an empty-state class and its sentence belonged, so a patient with no medical documents and a patient file with no archive rows both rendered `<div class="\x01">\x02</div>`: no style, no sentence, nothing for the clerk to read. Both now render `empty-state` with `No medical documents.` and `No archive records.` — the wording the patient-file card already used. Found by scanning the bytes, not by reading the diff: a control character is invisible in an editor and in every review.
+- **`docs/API_REFERENCE.md` — the drift gate had fired and nobody had acted.** The committed reference was 285 routes; `GET /api/v1/medical-documents/search` (added 2026-12-14 with the document-text search) was never regenerated into it, so `test_batch_b49_api_reference` failed on four cases and had been carried as "a known failure" for three days. Regenerated from the mounted routes: 286 routes across 51 groups, and the four cases are green.
+
+### Added
+- **`scripts/check_source_text.py` — a gate on the bytes, not on the words.** It scans the five shipped surfaces (`frontend`, `backend`, `scripts`, `tools`, `docs`) and fails on any C0 control character that is not tab, newline or carriage return; binaries are skipped by suffix and `--root` lets it be pointed at a planted tree. Exit 0 clean, 1 found, 2 could not run.
+
+### Tests
+- `backend/tests/test_batch131_control_bytes.py` — 10 cases: `mrd.js` carries no control character; the exact shipped defect (`<div class="\x01">\x02</div>`) is gone; both empty states carry their class and their words; every empty state in the module is styled and speaks; `node --check` still parses it; the gate passes on this repository and names the file, line and column when the exact shipped bytes are planted in a copy of the tree; it also catches `0x1b` in a `.py` file and leaves a clean sibling alone; it ignores a PNG's binary header and a real tab; and it refuses a root it cannot read (exit 2).
+- Two mutations, each proven red: writing the two bytes back into `mrd.js` turns five cases red (the scan, the defect, the wording, the rule and the repository gate); widening `ALLOWED` to every byte below `0x20` turns the two planted-defect cases red.
+- Suite **1547 → 1557 passed**, 3 skipped, and the known failures drop from 8 to 4 — the four that remain are `test_batch104_clean_install_simulation` and `test_batch_b07_audit_schema`, which need Postgres. Lint ratchet holds at **1183**.
+
 ## Unreleased — 2026-12-16 (a rate is never filed without its two halves)
 
 ### Fixed
