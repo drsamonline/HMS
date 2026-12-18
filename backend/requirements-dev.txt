@@ -2,3 +2,8 @@
 pytest>=8.0,<9.0
 pytest-asyncio>=1.0,<2.0
 httpx>=0.27,<1.0
+# Read back a generated PDF in a test, so a filed document's TEXT is asserted and not just its
+# header bytes. Optional for the product (scripts/extract_document_text.py refuses a PDF by name
+# when it is absent); required here, because the test that proves no Python repr reaches a filed
+# return is worth nothing if the reader it needs is missing.
+pypdf>=5.0,<8.0
