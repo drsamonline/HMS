@@ -3,4 +3,6 @@
 # sort, so the ratchet drops with them. Lowered 1183 -> 1182 on 2026-12-18:
 # B131's import sort removed one more. Lower it when you fix something;
 # never raise it to get a green run.
-1182
+# Lowered 1182 -> 1179 on 2026-12-18: the six UP017 findings in
+# report_scheduler.py are now `datetime.UTC` (three pre-existing, three B132's).
+1179

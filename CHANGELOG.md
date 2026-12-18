@@ -1,5 +1,17 @@
 # Changelog
 
+## Unreleased — 2026-12-18 (the monthly return can be scheduled, not only printed)
+
+### Fixed
+- **`backend/app/services/report_scheduler.py` — a scheduled NCH return was accepted, stored and then failed every month.** `create_job` validates `envelope_type` against `ENVELOPE_KINDS`, which has held `nch_return_print` since B131, and `_build_envelope`'s builder table had no entry for it — so the API accepted the job, `list_jobs` showed it enabled, and the first fire answered `scheduling not supported for envelope_type 'nch_return_print'` into a run history nobody reads until the return is overdue. The one document a homoeopathy hospital has to file was the one it could not have produced on a schedule. The scheduler now builds it through `compliance_return.nch_return_envelope()` — the same payload `GET /indicators/nch-return/pdf` renders — and `clinical_print` remains the only kind it refuses, by name and with a sentence.
+
+### Added
+- **`nch_return_period()` — the period a scheduled return covers, decided once.** `period_start` / `period_end` are ISO dates with an **exclusive end**, the convention `GET /indicators` and the return's own PDF route already use, so a job copied from the screen cannot file a day it did not mean. With neither key set the job files the **last complete calendar month**: the return is monthly, and a rolling 30 days would straddle two months and file neither. Bad input raises a `ValueError` naming the field — a bound that is not a date, one bound without the other, an end at or before the start — because `fire_job` records the failure and advances the schedule, so a typo has to be legible in the run history rather than quietly becoming "last month".
+
+### Tests
+- `backend/tests/test_batch132_nch_return_scheduled.py` — 13 cases: the default is the last complete month and crosses a year boundary; explicit bounds are read with an exclusive end; a naive bound is read as UTC; a single bound names the one that is missing; a backwards or zero-length period is refused and says the end is exclusive; a non-ISO and a non-string bound each name their field; a blank bound falls back to the default; the scheduler builds the same envelope the route renders; `clinical_print` stays refused by name; **every kind `create_job` accepts is schedulable or refused with a sentence** (the defect class, not the instance); and a real fire writes a real PDF whose extracted text carries the period and the title. Six mutations, each red on its own cases: the branch removed, the default turned into a rolling 30 days, one bound accepted alone, `end < start`, the naive timestamp kept, a bad date silently defaulted.
+- Suite **1581 → 1594 passed**, 3 skipped, 0 failed on a pristine clone. Ruff ratchet **1182 → 1179**: the six `UP017` findings in `report_scheduler.py` (three pre-existing, three this change's) are now `datetime.UTC`.
+
 ## Unreleased — 2026-12-18 (the return a hospital files is a document it can print)
 
 ### Fixed

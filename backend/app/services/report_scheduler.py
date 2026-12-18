@@ -19,7 +19,7 @@ from __future__ import annotations
 
 import json
 import logging
-from datetime import datetime, timedelta, timezone
+from datetime import UTC, datetime, timedelta
 from pathlib import Path
 from typing import Any
 
@@ -29,6 +29,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app.config.settings import get_settings
 from app.core.exceptions import ResourceNotFoundException
 from app.models.system_setting import SystemSetting
+from app.services.compliance_return import nch_return_envelope
 from app.services.report_pdf import ENVELOPE_KINDS, render_envelope_pdf
 from app.services.reporting import reporting_service
 
@@ -37,6 +38,64 @@ logger = logging.getLogger("hhms.reports.scheduler")
 SETTING_KEY_PREFIX = "report_schedule:"
 CADENCES = ("daily", "weekly", "monthly")
 MAX_RUN_HISTORY = 50
+
+# The NCH return is the one envelope whose builder takes a PERIOD, not a request schema.
+NCH_RETURN_START_KEY = "period_start"
+NCH_RETURN_END_KEY = "period_end"
+
+
+def _last_complete_month(now: datetime) -> tuple[datetime, datetime]:
+    """The previous calendar month as ``[start, end)``, both at midnight UTC."""
+    end = now.astimezone(UTC).replace(day=1, hour=0, minute=0, second=0, microsecond=0)
+    start = (end - timedelta(days=1)).replace(day=1)
+    return start, end
+
+
+def nch_return_period(
+    params: dict[str, Any], *, now: datetime | None = None
+) -> tuple[datetime, datetime]:
+    """The period one scheduled NCH return covers.
+
+    ``period_start`` and ``period_end`` are ISO dates and **``end`` is exclusive** — the
+    same convention ``GET /indicators`` and ``GET /indicators/nch-return/pdf`` already
+    use, so a job and the screen it was copied from cannot disagree by a day.
+
+    With neither key set the job files the **last complete calendar month**. The return is
+    a monthly statutory document, so a job that fires on the 1st must cover the month that
+    just ended; a rolling 30 days would straddle two months and file neither.
+
+    Bad input raises ``ValueError`` naming the field it could not read. The scheduler
+    records a failed fire and advances the schedule, so a typo has to be legible in the
+    run history — falling back to "last month" would file the wrong period silently.
+    """
+
+    now = now or datetime.now(UTC)
+
+    def parse(key: str) -> datetime | None:
+        raw = params.get(key)
+        if raw is None or (isinstance(raw, str) and not raw.strip()):
+            return None
+        if not isinstance(raw, str):
+            raise ValueError(f"{key} must be an ISO date string, got {type(raw).__name__}")
+        try:
+            parsed = datetime.fromisoformat(raw.strip().replace("Z", "+00:00"))
+        except ValueError as exc:
+            raise ValueError(f"{key} is not an ISO date: {raw!r}") from exc
+        return parsed if parsed.tzinfo else parsed.replace(tzinfo=UTC)
+
+    start = parse(NCH_RETURN_START_KEY)
+    end = parse(NCH_RETURN_END_KEY)
+    if start is None and end is None:
+        return _last_complete_month(now)
+    if start is None or end is None:
+        missing = NCH_RETURN_END_KEY if end is None else NCH_RETURN_START_KEY
+        raise ValueError(f"nch_return_print needs both period bounds; {missing} is missing")
+    if end <= start:
+        raise ValueError(
+            f"{NCH_RETURN_END_KEY} ({end.date().isoformat()}) must be after "
+            f"{NCH_RETURN_START_KEY} ({start.date().isoformat()}); the end is exclusive"
+        )
+    return start, end
 
 
 def scheduled_reports_dir() -> Path:
@@ -87,7 +146,7 @@ class ReportSchedulerService:
             raise ValueError(f"cadence must be one of {CADENCES}")
         existing = await self.list_jobs(db)
         job_id = max((j.get("id", 0) for j in existing), default=0) + 1
-        now = datetime.now(timezone.utc)
+        now = datetime.now(UTC)
         job = {
             "id": job_id,
             "name": name.strip(),
@@ -154,7 +213,7 @@ class ReportSchedulerService:
 
     async def run_due_jobs(self, db: AsyncSession, *, now: datetime | None = None) -> list[dict[str, Any]]:
         """Fire every enabled job whose ``next_run_at`` has passed. Returns runs."""
-        now = now or datetime.now(timezone.utc)
+        now = now or datetime.now(UTC)
         runs: list[dict[str, Any]] = []
         for job in await self.list_jobs(db):
             if not job.get("enabled", True):
@@ -171,7 +230,7 @@ class ReportSchedulerService:
 
     async def fire_job(self, db: AsyncSession, job_id: int, *, now: datetime | None = None) -> dict[str, Any]:
         """Render + persist one job instance; always advances the schedule."""
-        now = now or datetime.now(timezone.utc)
+        now = now or datetime.now(UTC)
         row = await self._get_row(db, job_id)
         job = json.loads(row.setting_value)
         run: dict[str, Any] = {"job_id": job_id, "fired_at": now.isoformat(), "status": "success"}
@@ -217,6 +276,9 @@ class ReportSchedulerService:
         }
         if etype == "clinical_print":
             raise ValueError("clinical_print requires patient/case context and cannot be scheduled generically")
+        if etype == "nch_return_print":
+            start, end = nch_return_period(params)
+            return await nch_return_envelope(db, start, end)
         method_name = builders.get(etype)
         if method_name is None:
             raise ValueError(f"scheduling not supported for envelope_type {etype!r}")
@@ -254,4 +316,10 @@ class ReportSchedulerService:
 
 report_scheduler_service = ReportSchedulerService()
 
-__all__ = ["ReportSchedulerService", "report_scheduler_service", "scheduled_reports_dir", "CADENCES"]
+__all__ = [
+    "ReportSchedulerService",
+    "report_scheduler_service",
+    "scheduled_reports_dir",
+    "nch_return_period",
+    "CADENCES",
+]
