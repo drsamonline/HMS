@@ -176,5 +176,5 @@ Made with ❤️ for homeopathic hospitals — **HHMS Project © 2025**
 
 ```
 python3 -m pytest backend/tests -q
-1533 passed, 3 skipped
+1594 passed, 3 skipped
 ```
