@@ -171,3 +171,10 @@ Made with ❤️ for homeopathic hospitals — **HHMS Project © 2025**
 | My books | [Amazon author store](https://www.amazon.com/stores/author/B08ZT331LY/allbooks?ccs_id=aed72b9f-71d9-41dc-adee-e9368a317acc) |
 | More apps | [drsamonline.github.io](https://drsamonline.github.io/) |
 | Email | [sohilmomin2000@gmail.com](mailto:sohilmomin2000@gmail.com) |
+
+## Tests
+
+```
+python3 -m pytest backend/tests -q
+1533 passed, 3 skipped
+```

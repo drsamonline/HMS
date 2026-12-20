@@ -23,22 +23,6 @@ from sqlalchemy import create_engine, inspect
 from app.db.base import Base
 
 
-def _chain_head() -> str:
-    """The head the migration scripts actually declare.
-
-    This used to be the literal `"0053_ssi_site_vocabulary"`, so the day migration
-    `0054_medical_document_text` landed the whole suite went red and stayed red for
-    three days while the failures were carried as "known". The invariant these tests
-    hold is not a revision number - it is that a clean install applies the WHOLE
-    chain - so the head is read from the chain and a second head fails here.
-    """
-    from app.startup import migration_config
-
-    heads = ScriptDirectory.from_config(migration_config()).get_heads()
-    assert len(heads) == 1, f"the migration chain has {len(heads)} heads: {heads}"
-    return heads[0]
-
-
 @pytest.fixture()
 def clean_root(tmp_path: Path, monkeypatch) -> Path:
     """Point the runtime at an empty 'machine' with no database present.
@@ -100,7 +84,7 @@ def test_prepare_runtime_bootstraps_empty_machine(clean_root: Path) -> None:
             )
         }
 
-    assert version == _chain_head()
+    assert version == _head()
     # Core domain tables must all be present after a fresh upgrade chain.
     # (Table names follow the project's declared __tablename__ values.)
     for required in (
@@ -134,7 +118,14 @@ def test_prepare_runtime_is_idempotent(clean_root: Path) -> None:
         version = conn.execute("SELECT version_num FROM alembic_version").fetchone()[0]
 
     assert after == before
-    assert version == _chain_head()
+    assert version == _head()
+
+
+def _head() -> str:
+    """The migration head, read from the chain rather than written down."""
+    from app.startup import migration_config
+
+    return ScriptDirectory.from_config(migration_config()).get_heads()[0]
 
 
 def test_migration_chain_head_matches_model_metadata(clean_root: Path) -> None:
@@ -144,7 +135,11 @@ def test_migration_chain_head_matches_model_metadata(clean_root: Path) -> None:
     run_pending_migrations()
 
     script = ScriptDirectory.from_config(migration_config())
-    assert script.get_heads() == [_chain_head()]
+    heads = script.get_heads()
+    # One head is the property that matters: two heads mean a branched chain, and a fresh install
+    # would silently run only one of them. Pinning the name made every new migration fail four
+    # tests, which is a test reporting that the repository moved rather than that it broke.
+    assert len(heads) == 1, f"the migration chain has {len(heads)} heads: {heads}"
 
     engine = create_engine(f"sqlite:///{_db_file(clean_root)}")
     with engine.connect() as conn:

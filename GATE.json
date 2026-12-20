@@ -1,0 +1,4 @@
+{
+  "$comment": "How this repository's suite is run. The tests live in backend/tests, not tests/, so the gate's discovery cannot find them by convention.",
+  "runner": "python3 -m pytest backend/tests -q"
+}
