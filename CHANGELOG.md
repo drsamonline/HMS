@@ -1,5 +1,18 @@
 # Changelog
 
+## Unreleased — 2026-12-21 (a monthly schedule steps by the calendar, not by 30 days)
+
+### Fixed
+- **`backend/app/services/report_scheduler.py` — `_advance()` moved a monthly job by `timedelta(days=30)`, so the NCH return was filed for a month nobody asked for.** A job created on the 1st advanced **1 Jan -> 31 Jan -> 2 Mar**, and the drift grows: after a year the return is eleven days off the month it was created for. A monthly step is now a calendar step — the next month, on the job's own day of the month — and the day is captured once, when the job is created (`anchor_day`, written into the stored JSON, so an existing schedule is corrected rather than re-anchored). A job that starts on the 31st files on 28 February (29 in a leap year) and returns to 31 March, instead of losing a day in every short month. The time of day is the job's own and does not move. `daily` and `weekly` are untouched.
+
+### Added
+- **`anchor_day` on a monthly job** — the day-of-month the schedule belongs to, set by `create_job` and kept on the job. A job stored before this batch has no anchor, so `_advance()` anchors it on the day it already holds: the correction is applied to the schedules that exist, not only to the ones created afterwards.
+
+### Tests
+- `backend/tests/test_batch133_monthly_calendar_step.py` — 11 cases: a monthly step keeps the day of month (1 Jan -> 1 Feb, the exact defect); **twelve steps never walk off the first**, and the months run in order across a year boundary; 31 Jan -> 28 Feb -> 31 Mar, so a short month clamps and the next month returns to the anchor; a leap February gives the 29th; the step crosses a year boundary; the time of day is kept; the timestamp stays aware; a job with no anchor is anchored on its own day; `daily` and `weekly` are unchanged; **twelve real `fire_job` fires keep the persisted `next_run_at` on the created day**, which is what a step that is right in memory and absent from the row would still get wrong; and the old 30-day arithmetic is measured beside the new one. Four mutations, each red on its own case: monthly back to `timedelta(days=30)`, the anchor ignored in favour of `from_dt.day`, the clamp removed, the time reset to midnight.
+- Suite **1594 -> 1605 passed**, 3 skipped, 0 failed on this clone. Ruff ratchet holds at **1179**.
+
+
 ## Unreleased — 2026-12-18 (the monthly return can be scheduled, not only printed)
 
 ### Fixed

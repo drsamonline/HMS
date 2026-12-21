@@ -17,6 +17,7 @@ Design notes:
 """
 from __future__ import annotations
 
+import calendar
 import json
 import logging
 from datetime import UTC, datetime, timedelta
@@ -42,6 +43,23 @@ MAX_RUN_HISTORY = 50
 # The NCH return is the one envelope whose builder takes a PERIOD, not a request schema.
 NCH_RETURN_START_KEY = "period_start"
 NCH_RETURN_END_KEY = "period_end"
+
+
+def _add_one_calendar_month(moment: datetime, anchor_day: int) -> datetime:
+    """One calendar month on, on ``anchor_day``, clamped to the month's own length.
+
+    ``timedelta(days=30)`` is not a month. A job created on the 1st advanced
+    1 Jan -> 31 Jan -> 2 Mar, so a monthly NCH return was filed for a period nobody
+    asked for; the drift is worse the longer the job runs. ``anchor_day`` is the
+    day-of-month the job was created on, kept on the job so a schedule that starts on
+    the 31st files on 28/29 February and comes back to the 31st in March instead of
+    losing a day every short month. The time of day is the job's own and does not move.
+    """
+    year, month = moment.year, moment.month + 1
+    if month > 12:
+        year, month = year + 1, 1
+    day = min(anchor_day, calendar.monthrange(year, month)[1])
+    return moment.replace(year=year, month=month, day=day)
 
 
 def _last_complete_month(now: datetime) -> tuple[datetime, datetime]:
@@ -157,6 +175,10 @@ class ReportSchedulerService:
             "created_at": now.isoformat(),
             "next_run_at": now.isoformat(),
         }
+        if cadence == "monthly":
+            # The day-of-month this job belongs to, fixed at creation: a monthly schedule
+            # that starts on the 31st must not walk to the 28th and stay there.
+            job["anchor_day"] = now.day
         row = SystemSetting(
             setting_key=f"{SETTING_KEY_PREFIX}{job_id}",
             setting_value=json.dumps(job, sort_keys=True),
@@ -206,9 +228,13 @@ class ReportSchedulerService:
     # ------------------------------------------------------------- execution
 
     def _advance(self, job: dict[str, Any], from_dt: datetime) -> str:
-        delta = {"daily": timedelta(days=1), "weekly": timedelta(days=7), "monthly": timedelta(days=30)}[
-            job["cadence"]
-        ]
+        """The job's next run. Monthly steps by the calendar, not by 30 days."""
+        if job["cadence"] == "monthly":
+            # ``setdefault`` keeps a job created before B133 on the day it already holds,
+            # so an existing schedule is corrected rather than silently re-anchored.
+            anchor_day = job.setdefault("anchor_day", from_dt.day)
+            return _add_one_calendar_month(from_dt, anchor_day).isoformat()
+        delta = {"daily": timedelta(days=1), "weekly": timedelta(days=7)}[job["cadence"]]
         return (from_dt + delta).isoformat()
 
     async def run_due_jobs(self, db: AsyncSession, *, now: datetime | None = None) -> list[dict[str, Any]]:
