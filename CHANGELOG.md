@@ -1,5 +1,21 @@
 # Changelog
 
+## Unreleased — 2026-12-23 (the schedule has a screen, not only an endpoint)
+
+### Added
+- **`frontend/js/report_schedules.js` — the scheduled-reports screen.** The server has had recurring report jobs since Batch 116: create one, list them, fire one now, download the PDF it wrote. Every one of those routes is admin-gated under `/maintenance/report-schedules`, and **not one of them had a screen**, so an administrator could not schedule the NCH return without curl — the document a homoeopathy hospital files every month was the one it could only file by hand. The Reports screen now carries a *Scheduled reports* panel: a create form (name, report, cadence, the optional period pair, enabled), a table of existing jobs with the next run and the last run as a sentence, and per-row *Run now*, *Pause/Resume*, *Download* and *Delete*. Delete confirms through the interface's own dialog (`ui/dialog.js`), not `window.confirm` — the browser dialog cannot be styled, cancelled as a group or validated, which is why B28 removed it from every other screen.
+- **`period_start` / `period_end` are offered only where they mean something.** They are the NCH return's bounds, with the **exclusive end** the server already documents; leaving both blank is not a mistake, it files the last complete month. Half a period is refused in the form and names the bound that is missing, rather than becoming a 422 after the round trip.
+
+### Changed
+- **`frontend/js/api.js`** — seven schedule calls, and the route paths are spelled once, there, so the screen cannot invent a fifth spelling of one.
+- **`frontend/js/app.js`** — the Reports view opens the panel after the workspace. The panel replaces itself when the screen is reopened instead of stacking a second copy, so the buttons bound in it are bound once.
+
+### Tests
+- `backend/tests/test_client_report_schedules_screen.py` — 8 cases in three kinds. **Drift:** the report types and the labels the form offers are compared against the server's own `ENVELOPE_KINDS`, and the cadences against `CADENCES` — the form has to hold a copy (it must be usable before its first request), and a copy nothing compares is how a report type ships with no way to schedule it. **Routing:** every path `api.js` calls is matched against the routes `schedule_router` actually serves, so a plausible-looking URL fails here instead of as a 404 an administrator finds. **Behaviour:** `scheduleDraft()` is pure (the module has no top-level imports, so it runs outside a browser), and 16 draft cases are run for real under node — blank and over-long names, an unknown report and cadence, a half-specified period, a zero-length period, a non-date, the period ignored on a report that takes none, `enabled` defaulting true. Plus the markup rule: the panel has exactly **one** template-literal shell and every hole in it is `esc()`-ed, while the rows are built with `createElement`/`textContent`, where escaping cannot be forgotten.
+- Eight mutations, each red on its own case: the NCH type dropped from the form, a cadence renamed, `/run` renamed to `/fire`, the panel unwired from `app.js`, the empty-period rule disabled, a row moved back to a template literal, an unescaped hole planted in the shell, and the row builder handed a value it must escape.
+- Suite **1605 -> 1613 passed**, 3 skipped, 0 failed on this clone. Ruff ratchet holds at **1179**. `scripts/check_frontend_escaping.py --strict` clean.
+
+
 ## Unreleased — 2026-12-21 (a monthly schedule steps by the calendar, not by 30 days)
 
 ### Fixed

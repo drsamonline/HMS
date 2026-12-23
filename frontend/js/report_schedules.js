@@ -1,0 +1,340 @@
+/* HHMS scheduled reports — the screen the scheduler never had.
+ *
+ * The server has had recurring report jobs since Batch 116: create one, list
+ * them, fire one now, download the PDF it wrote. Every one of those is behind
+ * `/maintenance/report-schedules` and admin-gated, and none of it had a screen,
+ * so an administrator could not schedule the NCH return without curl.
+ *
+ * Two things about this module are deliberate.
+ *
+ * 1. It has NO top-level imports. The network layer is imported inside
+ *    `openReportSchedulesPanel`, where it is used, so `scheduleDraft()` and
+ *    `describeRun()` are pure and can be run outside a browser at all — the
+ *    draft rules are tested by backend/tests/test_client_report_schedules_screen.py
+ *    under node, and a rule that is only checked by reading the source is not
+ *    checked.
+ *
+ * 2. `CADENCES` and `ENVELOPE_TYPES` are written here, not fetched, because the
+ *    form has to be usable before the first request. That is a copy, so it is a
+ *    copy that can drift — and the same test compares both lists against the
+ *    server's own `CADENCES` and `ENVELOPE_KINDS`, so a report type the server
+ *    gains cannot go missing from the screen silently.
+ */
+
+export const CADENCES = ["daily", "weekly", "monthly"];
+
+/* Keys of app.services.report_pdf.ENVELOPE_KINDS, in the order the server lists them. */
+export const ENVELOPE_TYPES = [
+  "clinical_print",
+  "invoice_print",
+  "collection_summary_print",
+  "receivables_aging_print",
+  "invoice_receipt_continuity_print",
+  "receipt_numbering_continuity_print",
+  "invoice_payment_reconciliation_print",
+  "payment_method_summary_print",
+  "payment_method_overpayment_print",
+  "invoice_overpayment_print",
+  "invoice_settlement_audit_print",
+  "refund_audit_print",
+  "discharge_audit_print",
+  "opd_queue_summary_print",
+  "ward_occupancy_print",
+  "investigation_billing_reconciliation_print",
+  "nch_return_print",
+];
+
+/* The server's labels, so the screen and the API name a report the same way. */
+export const ENVELOPE_LABELS = {
+  clinical_print: "Clinical Report",
+  invoice_print: "Invoice Receipt",
+  collection_summary_print: "Collection Summary",
+  receivables_aging_print: "Receivables Aging Ledger",
+  invoice_receipt_continuity_print: "Invoice Receipt Continuity Audit",
+  receipt_numbering_continuity_print: "Receipt Numbering Continuity Audit",
+  invoice_payment_reconciliation_print: "Invoice Payment Reconciliation Ledger",
+  payment_method_summary_print: "Payment Method Collection Summary",
+  payment_method_overpayment_print: "Payment Method Overpayment Breakdown",
+  invoice_overpayment_print: "Invoice Overpayment Ledger",
+  invoice_settlement_audit_print: "Invoice Settlement Audit",
+  refund_audit_print: "Refund Processing Audit",
+  discharge_audit_print: "Discharge Audit Ledger",
+  opd_queue_summary_print: "OPD Queue Daily Summary",
+  ward_occupancy_print: "Ward Occupancy Summary",
+  investigation_billing_reconciliation_print: "Investigation Billing Reconciliation",
+  nch_return_print: "NCH Monthly Return",
+};
+
+/* The one envelope whose builder takes a PERIOD instead of a request schema. */
+export const PERIOD_ENVELOPE = "nch_return_print";
+
+const DATE_ONLY = /^\d{4}-\d{2}-\d{2}$/;
+
+const esc = (value) =>
+  String(value ?? "").replace(/[&<>'"]/g, (c) => ({
+    "&": "&amp;",
+    "<": "&lt;",
+    ">": "&gt;",
+    "'": "&#39;",
+    '"': "&quot;",
+  }[c]));
+
+function label(envelopeType) {
+  return ENVELOPE_LABELS[envelopeType] || envelopeType;
+}
+
+/**
+ * Turn the form's raw values into the body `POST /maintenance/report-schedules` takes.
+ *
+ * Returns `{ok: true, body}` or `{ok: false, error}` — never throws, because the
+ * caller's next move is to print the reason beside the form. The period rules
+ * mirror the server's (`_period_bounds`): both bounds or neither, and the end is
+ * exclusive, so an end on the start date is an empty period and is refused here
+ * rather than by a 422 after the admin has waited for the round trip.
+ */
+export function scheduleDraft(values = {}) {
+  const name = String(values.name ?? "").trim();
+  if (!name) return { ok: false, error: "Give the schedule a name — it is what the run list shows." };
+  if (name.length > 120) return { ok: false, error: "The name is longer than the 120 characters the server accepts." };
+
+  const envelopeType = String(values.envelope_type ?? "").trim();
+  if (!ENVELOPE_TYPES.includes(envelopeType)) {
+    return { ok: false, error: "Choose the report this schedule should file." };
+  }
+
+  const cadence = String(values.cadence ?? "").trim();
+  if (!CADENCES.includes(cadence)) {
+    return { ok: false, error: `Cadence must be one of ${CADENCES.join(", ")}.` };
+  }
+
+  const requestParams = {};
+  if (envelopeType === PERIOD_ENVELOPE) {
+    const start = String(values.period_start ?? "").trim();
+    const end = String(values.period_end ?? "").trim();
+    if (!start && !end) {
+      // Left blank is not a mistake: the server files the last complete month.
+    } else if (!start || !end) {
+      return { ok: false, error: `The NCH return needs both period bounds; ${start ? "period_end" : "period_start"} is missing.` };
+    } else if (!DATE_ONLY.test(start) || !DATE_ONLY.test(end)) {
+      return { ok: false, error: "Period bounds are calendar dates, written YYYY-MM-DD." };
+    } else if (end <= start) {
+      return { ok: false, error: `The period ends on ${end}, which is not after it starts on ${start}. The end is exclusive.` };
+    } else {
+      requestParams.period_start = start;
+      requestParams.period_end = end;
+    }
+  }
+
+  return {
+    ok: true,
+    body: {
+      name,
+      envelope_type: envelopeType,
+      request_params: requestParams,
+      cadence,
+      enabled: values.enabled !== false,
+    },
+  };
+}
+
+/** One run as a sentence a clerk can read, not as a JSON object. */
+export function describeRun(run) {
+  if (!run) return "Never run";
+  const when = String(run.fired_at ?? "").replace("T", " ").slice(0, 16);
+  if (run.status === "success") {
+    const size = Number(run.bytes || 0);
+    const kb = size ? `${(size / 1024).toFixed(1)} kB` : "size not recorded";
+    return `Filed ${when} · ${kb}${run.artifact ? " · download available" : ""}`;
+  }
+  return `Failed ${when} · ${run.error || "no reason recorded"}`;
+}
+
+function optionList(values, labels, selected) {
+  return values
+    .map((value) => {
+      const text = labels ? labels[value] || value : value;
+      const isSelected = value === selected ? " selected" : "";
+      return `<option value="${esc(value)}"${isSelected}>${esc(text)}</option>`;
+    })
+    .join("");
+}
+
+/**
+ * Draw the scheduled-reports panel into `host` and keep it current.
+ *
+ * The panel is idempotent: opening the Reports screen twice replaces the panel
+ * instead of stacking a second one, so the buttons bound here are bound once.
+ */
+export async function openReportSchedulesPanel(host) {
+  if (!host) return;
+  const api = await import("./api.js");
+  const { confirmDialog } = await import("./ui/dialog.js");
+
+  host.querySelector("#rs-panel")?.remove();
+  const panel = document.createElement("section");
+  panel.id = "rs-panel";
+  panel.className = "content-panel";
+  panel.innerHTML = `
+    <div class="module-head">
+      <h3>Scheduled reports</h3>
+      <p>File a report on its own cadence. The server renders it to PDF and keeps the
+         file; nothing is sent anywhere. A monthly schedule keeps the day of the month
+         it was created on, so a return filed on the 31st comes back to the 31st.</p>
+    </div>
+    <div id="rs-status" class="status-box" role="status" aria-live="polite"></div>
+    <form id="rs-create-form">
+      <div class="form-grid">
+        <label>Schedule name<input id="rs-name" maxlength="120" required placeholder="NCH return — monthly"></label>
+        <label>Report<select id="rs-type">${optionList(ENVELOPE_TYPES, ENVELOPE_LABELS)}</select></label>
+        <label>Cadence<select id="rs-cadence">${optionList(CADENCES)}</select></label>
+        <label>Period start (NCH return only)<input id="rs-start" type="date"></label>
+        <label>Period end, exclusive (NCH return only)<input id="rs-end" type="date"></label>
+        <label class="check-item"><input id="rs-enabled" type="checkbox" checked><span>Enabled</span></label>
+      </div>
+      <div class="button-row"><button id="rs-create" type="submit" class="primary">Create schedule</button></div>
+    </form>
+    <h4>Existing schedules</h4>
+    <table class="data-table" id="rs-table">
+      <thead><tr><th>Name</th><th>Report</th><th>Cadence</th><th>Next run</th><th>Last run</th><th>Actions</th></tr></thead>
+      <tbody id="rs-jobs"><tr><td colspan="6">Loading…</td></tr></tbody>
+    </table>`;
+
+  host.appendChild(panel);
+
+  const $ = (selector) => panel.querySelector(selector);
+  const setStatus = (message, kind = "") => {
+    const box = $("#rs-status");
+    box.textContent = message;
+    box.className = `status-box ${kind}`.trim();
+  };
+
+  /* Rows are built with the DOM, never with a template literal. A name, a report
+   * label and a failure message all arrive from the server, and `textContent`
+   * cannot turn any of them into markup — so there is no escaping rule to get
+   * wrong here. The panel's own static shell above is the only markup string. */
+  const when = (iso) => String(iso ?? "").replace("T", " ").slice(0, 16);
+
+  const actionButton = (text, className, jobId, extra = {}) => {
+    const button = document.createElement("button");
+    button.type = "button";
+    button.className = className;
+    button.textContent = text;
+    button.dataset.job = String(jobId);
+    for (const [key, value] of Object.entries(extra)) button.dataset[key] = String(value);
+    return button;
+  };
+
+  const emptyRow = (text) => {
+    const row = document.createElement("tr");
+    const cell = document.createElement("td");
+    cell.colSpan = 6;
+    cell.textContent = text;
+    row.appendChild(cell);
+    return row;
+  };
+
+  const renderJobs = (jobs) => {
+    const body = $("#rs-jobs");
+    body.replaceChildren();
+    if (!Array.isArray(jobs) || jobs.length === 0) {
+      body.appendChild(emptyRow("No schedule yet. Create one above — a monthly NCH return needs no period, it files the last complete month."));
+      return;
+    }
+    for (const job of jobs) {
+      const last = Array.isArray(job.last_run) && job.last_run.length ? job.last_run[job.last_run.length - 1] : null;
+      const artifact = last && last.status === "success" && last.artifact ? last.artifact : "";
+      const row = document.createElement("tr");
+      row.dataset.job = String(job.id);
+      for (const value of [job.name, label(job.envelope_type), job.cadence, when(job.next_run_at), describeRun(last)]) {
+        const cell = document.createElement("td");
+        cell.textContent = String(value ?? "");
+        row.appendChild(cell);
+      }
+      const actions = document.createElement("td");
+      actions.className = "button-row";
+      actions.appendChild(actionButton("Run now", "rs-run", job.id));
+      const toggle = actionButton(job.enabled ? "Pause" : "Resume", "rs-toggle secondary", job.id, { enabled: job.enabled ? "1" : "0" });
+      actions.appendChild(toggle);
+      if (artifact) actions.appendChild(actionButton("Download", "rs-download secondary", job.id, { artifact }));
+      actions.appendChild(actionButton("Delete", "rs-delete secondary", job.id));
+      row.appendChild(actions);
+      body.appendChild(row);
+    }
+  };
+
+  const refresh = async () => {
+    try {
+      const jobs = await api.listReportSchedules();
+      renderJobs(jobs);
+    } catch (error) {
+      $("#rs-jobs").replaceChildren(emptyRow("Schedules could not be read."));
+      setStatus(error?.message || "Schedules could not be read.", "error");
+    }
+  };
+
+  $("#rs-create-form").addEventListener("submit", async (event) => {
+    event.preventDefault();
+    const draft = scheduleDraft({
+      name: $("#rs-name").value,
+      envelope_type: $("#rs-type").value,
+      cadence: $("#rs-cadence").value,
+      period_start: $("#rs-start").value,
+      period_end: $("#rs-end").value,
+      enabled: $("#rs-enabled").checked,
+    });
+    if (!draft.ok) {
+      setStatus(draft.error, "error");
+      return;
+    }
+    try {
+      const job = await api.createReportSchedule(draft.body);
+      $("#rs-name").value = "";
+      setStatus(`"${job.name}" is scheduled ${job.cadence}; first run ${String(job.next_run_at ?? "").replace("T", " ").slice(0, 16)}.`, "success");
+      await refresh();
+    } catch (error) {
+      setStatus(error?.message || "The schedule could not be created.", "error");
+    }
+  });
+
+  $("#rs-jobs").addEventListener("click", async (event) => {
+    const button = event.target.closest("button");
+    if (!button) return;
+    const jobId = button.dataset.job;
+    const jobName = button.closest("tr")?.querySelector("td")?.textContent || "this report";
+    try {
+      if (button.classList.contains("rs-run")) {
+        const run = await api.fireReportSchedule(jobId);
+        setStatus(describeRun(run), run.status === "success" ? "success" : "error");
+      } else if (button.classList.contains("rs-toggle")) {
+        const enabled = button.dataset.enabled !== "1";
+        await api.updateReportSchedule(jobId, { enabled });
+        setStatus(enabled ? "Schedule resumed." : "Schedule paused — the file it already wrote stays.", "success");
+      } else if (button.classList.contains("rs-download")) {
+        const blob = await api.downloadReportScheduleArtifact(jobId, button.dataset.artifact);
+        const link = document.createElement("a");
+        link.href = URL.createObjectURL(blob);
+        link.download = button.dataset.artifact;
+        link.click();
+        URL.revokeObjectURL(link.href);
+        setStatus("Downloaded.", "success");
+      } else if (button.classList.contains("rs-delete")) {
+        const confirmed = await confirmDialog({
+          title: "Delete this schedule",
+          message: `Delete the schedule for "${jobName}"? The PDFs it has already filed are kept.`,
+          confirmLabel: "Delete",
+          danger: true,
+        });
+        if (!confirmed) return;
+        await api.deleteReportSchedule(jobId);
+        setStatus("Schedule deleted.", "success");
+      } else {
+        return;
+      }
+      await refresh();
+    } catch (error) {
+      setStatus(error?.message || "The action failed.", "error");
+    }
+  });
+
+  await refresh();
+}

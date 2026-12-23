@@ -285,3 +285,13 @@ export async function getPatientHistoryArchives(patientId) {
 }
 
 export async function getPatientHistoryYearEvents(patientId, year){return request(`/api/v1/patients/${encodeURIComponent(patientId)}/history/years/${encodeURIComponent(year)}/events`);}
+
+/* Scheduled reports — /maintenance/report-schedules (admin-gated, Batch 116).
+ * The paths are spelled once, here, so the screen cannot invent a fifth one. */
+export async function listReportSchedules(){return request('/maintenance/report-schedules');}
+export async function createReportSchedule(payload){return request('/maintenance/report-schedules',{method:'POST',body:JSON.stringify(payload)});}
+export async function updateReportSchedule(jobId,payload){return request(`/maintenance/report-schedules/${encodeURIComponent(jobId)}`,{method:'PATCH',body:JSON.stringify(payload)});}
+export async function deleteReportSchedule(jobId){return request(`/maintenance/report-schedules/${encodeURIComponent(jobId)}`,{method:'DELETE'});}
+export async function fireReportSchedule(jobId){return request(`/maintenance/report-schedules/${encodeURIComponent(jobId)}/run`,{method:'POST'});}
+export async function getReportScheduleRuns(jobId){return request(`/maintenance/report-schedules/${encodeURIComponent(jobId)}/runs`);}
+export async function downloadReportScheduleArtifact(jobId,name){const response=await request(`/maintenance/report-schedules/${encodeURIComponent(jobId)}/artifacts/${encodeURIComponent(name)}`,{rawResponse:true,timeoutMs:60000});return response.blob();}

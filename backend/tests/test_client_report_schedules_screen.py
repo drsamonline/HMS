@@ -1,0 +1,196 @@
+"""The scheduled-reports screen: it must match the server, and its rules must run.
+
+Row 5 of WORKLIST.md left one honest step open: *the schedule still has no screen —
+``/maintenance/report-schedules`` is API-only, so an admin cannot create a job without
+curl.* This file is the proof that the screen is there and that it is the server's
+screen rather than a lookalike.
+
+Three kinds of check, and they fail for different reasons:
+
+* **Drift** — the report types and cadences the form offers are written in the module
+  (a form has to be usable before its first request), so they are a copy of the server's
+  ``ENVELOPE_KINDS`` and ``CADENCES``. A copy that nothing compares is how a new report
+  type ships without a way to schedule it.
+* **Routing** — every path the screen calls must be a route the server actually serves.
+  A plausible-looking URL is a 404 an admin finds, not a test.
+* **Behaviour** — ``scheduleDraft()`` is pure, so it is run for real under node. A
+  validator that is only checked by reading the source is not checked: the period rules
+  mirror the server's, including the exclusive end that makes a same-day period empty.
+"""
+from __future__ import annotations
+
+import json
+import re
+import shutil
+import subprocess
+from pathlib import Path
+
+import pytest
+from app.services.report_pdf import ENVELOPE_KINDS
+from app.services.report_scheduler import CADENCES
+
+ROOT = Path(__file__).resolve().parents[2]
+MODULE = ROOT / "frontend" / "js" / "report_schedules.js"
+API = ROOT / "frontend" / "js" / "api.js"
+APP = ROOT / "frontend" / "js" / "app.js"
+
+
+def _module() -> str:
+    return MODULE.read_text(encoding="utf-8")
+
+
+def _js_list(source: str, name: str) -> list[str]:
+    """The string items of one ``export const NAME = [...]`` in the module."""
+
+    match = re.search(rf"export const {name} = \[(.*?)\];", source, re.S)
+    assert match, f"{name} is not declared in report_schedules.js"
+    return re.findall(r'"([^"]+)"', match.group(1))
+
+
+# --------------------------------------------------------------- the drift checks
+def test_the_screen_offers_exactly_the_report_types_the_server_renders() -> None:
+    source = _module()
+    assert _js_list(source, "ENVELOPE_TYPES") == list(ENVELOPE_KINDS)
+
+
+def test_every_report_type_has_the_same_label_on_both_sides() -> None:
+    source = _module()
+    match = re.search(r"export const ENVELOPE_LABELS = \{(.*?)\n\};", source, re.S)
+    assert match, "ENVELOPE_LABELS is not declared in report_schedules.js"
+    labels = dict(re.findall(r'(\w+):\s*"([^"]*)"', match.group(1)))
+    assert labels == ENVELOPE_KINDS
+
+
+def test_the_screen_offers_exactly_the_cadences_the_scheduler_accepts() -> None:
+    assert _js_list(_module(), "CADENCES") == list(CADENCES)
+
+
+# ------------------------------------------------------------- the routing checks
+def test_every_schedule_route_the_screen_calls_is_one_the_server_serves() -> None:
+    from app.api.v1.endpoints.report_pdf import schedule_router
+
+    served = {
+        (route.path, method)
+        for route in schedule_router.routes
+        for method in route.methods
+    }
+    # The screen's own calls, read out of api.js: method + path, job id as {job_id}.
+    api = API.read_text(encoding="utf-8")
+    calls = set()
+    for match in re.finditer(
+        r"export async function (\w*ReportSchedule\w*)\([^)]*\)\{(.*?)\}\n", api
+    ):
+        body = match.group(2)
+        method = re.search(r"method:'(\w+)'", body)
+        verb = method.group(1) if method else "GET"
+        path = re.search(r"request\((`[^`]+`|'[^']+')", body)
+        assert path, f"{match.group(1)} calls nothing"
+        raw = path.group(1).strip("`'")
+        normalized = re.sub(r"\$\{encodeURIComponent\(\w+\)\}", "{job_id}", raw)
+        normalized = normalized.replace("{job_id}/artifacts/{job_id}", "{job_id}/artifacts/{name}")
+        calls.add((normalized, verb))
+
+    assert calls, "no report-schedule call was found in api.js"
+    missing = {call for call in calls if call not in served}
+    assert not missing, f"the screen calls routes the server does not serve: {sorted(missing)}"
+
+
+# --------------------------------------------------------------- the wiring checks
+def test_the_reports_screen_opens_the_panel() -> None:
+    app = APP.read_text(encoding="utf-8")
+    assert 'from"./report_schedules.js"' in app
+    assert "await openReportSchedulesPanel(gv)" in app
+
+
+def test_no_server_value_reaches_markup_without_going_through_the_escaper() -> None:
+    """The panel has exactly one markup string, and every hole in it is escaped.
+
+    The shared gate (scripts/check_frontend_escaping.py) reads ``innerHTML`` assigned a
+    template literal directly. It does not follow a row template that is mapped and
+    joined first — so this module does not build rows that way at all: it builds them
+    with ``createElement`` and ``textContent``, where escaping cannot be forgotten.
+    This check holds both halves of that: one markup string, every hole escaped, and a
+    row builder that never touches ``innerHTML``.
+    """
+
+    source = _module()
+    shells = re.findall(r"\.innerHTML\s*=\s*`(.*?)`;", source, re.S)
+    assert len(shells) == 1, f"expected one markup shell, found {len(shells)}"
+    holes = re.findall(r"\$\{([^}]*)\}", shells[0])
+    assert holes, "the shell interpolates nothing, so this check would prove nothing"
+    for hole in holes:
+        assert hole.lstrip().startswith(("esc(", "optionList(")), f"unescaped interpolation: {hole!r}"
+
+    builder = re.search(r"const renderJobs = \(jobs\) => \{(.*?)\n  \};", source, re.S)
+    assert builder, "renderJobs is not declared in report_schedules.js"
+    assert "innerHTML" not in builder.group(1)
+    assert "`" not in builder.group(1)
+    assert "textContent" in builder.group(1)
+
+
+def test_the_panel_is_not_stacked_twice() -> None:
+    source = _module()
+    assert 'host.querySelector("#rs-panel")?.remove()' in source
+
+
+# ----------------------------------------------------------- the behaviour checks
+NODE_HARNESS = r"""
+const moduleUrl = new URL("./report_schedules.mjs", import.meta.url);
+const m = await import(moduleUrl);
+const out = [];
+const check = (name, actual, expected) => {
+  out.push({ name, ok: JSON.stringify(actual) === JSON.stringify(expected), actual, expected });
+};
+const err = (v) => (m.scheduleDraft(v).ok ? null : m.scheduleDraft(v).error);
+
+check("blank name refused", err({ name: "   ", envelope_type: "clinical_print", cadence: "daily" }) !== null, true);
+check("long name refused", err({ name: "x".repeat(121), envelope_type: "clinical_print", cadence: "daily" }) !== null, true);
+check("unknown report refused", err({ name: "n", envelope_type: "made_up_print", cadence: "daily" }) !== null, true);
+check("unknown cadence refused", err({ name: "n", envelope_type: "clinical_print", cadence: "hourly" }) !== null, true);
+
+const ok = m.scheduleDraft({ name: "  NCH return  ", envelope_type: "nch_return_print", cadence: "monthly" });
+check("name trimmed", ok.body.name, "NCH return");
+check("no period means the server files the last complete month", ok.body.request_params, {});
+check("enabled defaults true", ok.body.enabled, true);
+
+const bounded = m.scheduleDraft({
+  name: "n", envelope_type: "nch_return_print", cadence: "monthly",
+  period_start: "2026-11-01", period_end: "2026-12-01",
+});
+check("both bounds are sent", bounded.body.request_params, { period_start: "2026-11-01", period_end: "2026-12-01" });
+
+check("half a period names the missing bound",
+  (err({ name: "n", envelope_type: "nch_return_print", cadence: "monthly", period_start: "2026-11-01" }) || "").includes("period_end"), true);
+check("an empty period is refused",
+  err({ name: "n", envelope_type: "nch_return_print", cadence: "monthly", period_start: "2026-12-01", period_end: "2026-12-01" }) !== null, true);
+check("a non-date is refused",
+  err({ name: "n", envelope_type: "nch_return_print", cadence: "monthly", period_start: "1 Nov", period_end: "2026-12-01" }) !== null, true);
+check("a period on another report is ignored",
+  m.scheduleDraft({ name: "n", envelope_type: "clinical_print", cadence: "daily", period_start: "2026-11-01", period_end: "2026-12-01" }).body.request_params, {});
+check("enabled false is kept", m.scheduleDraft({ name: "n", envelope_type: "clinical_print", cadence: "daily", enabled: false }).body.enabled, false);
+
+check("never run", m.describeRun(null), "Never run");
+check("a success names its size",
+  m.describeRun({ fired_at: "2026-12-23T00:30:00Z", status: "success", artifact: "a.pdf", bytes: 2048 }).includes("2.0 kB"), true);
+check("a failure carries the reason",
+  m.describeRun({ fired_at: "2026-12-23T00:30:00Z", status: "failed", error: "no rows" }).includes("no rows"), true);
+
+const bad = out.filter((r) => !r.ok);
+console.log(JSON.stringify({ total: out.length, failed: bad }));
+"""
+
+
+def test_the_draft_rules_hold_when_run(tmp_path: Path) -> None:
+    node = shutil.which("node")
+    if not node:
+        pytest.skip("node is not installed, so the draft rules cannot be run here")
+    # A .js module with `export` is ESM, and node decides that from the extension.
+    shutil.copyfile(MODULE, tmp_path / "report_schedules.mjs")
+    (tmp_path / "harness.mjs").write_text(NODE_HARNESS, encoding="utf-8")
+    result = subprocess.run(
+        [node, str(tmp_path / "harness.mjs")], capture_output=True, text=True, timeout=120
+    )
+    assert result.returncode == 0, result.stderr
+    report = json.loads(result.stdout)
+    assert report["failed"] == [], report["failed"]
+    assert report["total"] == 16
