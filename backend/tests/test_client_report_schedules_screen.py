@@ -16,6 +16,13 @@ Three kinds of check, and they fail for different reasons:
 * **Behaviour** — ``scheduleDraft()`` is pure, so it is run for real under node. A
   validator that is only checked by reading the source is not checked: the period rules
   mirror the server's, including the exclusive end that makes a same-day period empty.
+
+The run history is the second half of the same screen. The table showed only the LAST
+run, so a job that had failed three months running read exactly like a job that failed
+once; the API has always served ``GET /{id}/runs`` and the screen never asked. The
+screen now asks, and ``summariseRuns()`` is pure, so it is run for real too: the
+verdict is pinned to the shape of the list (a lone failure is a one-off, two or more
+failures at the tail are a pattern, an earlier failure followed by a success is not).
 """
 from __future__ import annotations
 
@@ -133,6 +140,32 @@ def test_the_panel_is_not_stacked_twice() -> None:
     assert 'host.querySelector("#rs-panel")?.remove()' in source
 
 
+def test_the_screen_asks_the_server_for_the_run_history() -> None:
+    """The table shows only the last run; the history is one click and one request away.
+
+    ``api.getReportScheduleRuns`` has existed since the API did and nothing called it.
+    This holds the call site, the function, and the place it renders into, so a screen
+    that stops asking fails here rather than in front of an admin who sees one bad month.
+    """
+    source = _module()
+    assert "api.getReportScheduleRuns(" in source, "the screen never asks for the run history"
+    assert 'id="rs-history"' in source, "there is no place for the history to render"
+    api = API.read_text(encoding="utf-8")
+    assert "export async function getReportScheduleRuns(" in api
+
+
+def test_the_history_is_built_with_the_dom_and_never_with_markup() -> None:
+    """A failure message is server text; it must not be able to become markup."""
+
+    source = _module()
+    block = re.search(r"const showHistory = async \(jobId, jobName\) => \{(.*?)\n  \};", source, re.S)
+    assert block, "showHistory is not declared in report_schedules.js"
+    body = block.group(1)
+    assert "innerHTML" not in body
+    assert "`" not in body
+    assert "textContent" in body
+
+
 # ----------------------------------------------------------- the behaviour checks
 NODE_HARNESS = r"""
 const moduleUrl = new URL("./report_schedules.mjs", import.meta.url);
@@ -175,6 +208,25 @@ check("a success names its size",
 check("a failure carries the reason",
   m.describeRun({ fired_at: "2026-12-23T00:30:00Z", status: "failed", error: "no rows" }).includes("no rows"), true);
 
+const okRun = (at) => ({ fired_at: at, status: "success", artifact: "a.pdf", bytes: 1024 });
+const badRun = (at) => ({ fired_at: at, status: "failed", error: "no rows" });
+
+check("no runs is never run", m.summariseRuns([]).verdict, "never");
+check("a run list that is not a list is never run", m.summariseRuns(null).verdict, "never");
+check("all filed is clean", m.summariseRuns([okRun("2026-12-01T00:30:00Z"), okRun("2026-12-02T00:30:00Z")]).verdict, "clean");
+check("one failure among successes is a one-off",
+  m.summariseRuns([okRun("2026-12-01T00:30:00Z"), badRun("2026-12-02T00:30:00Z"), okRun("2026-12-03T00:30:00Z")]).verdict, "one-off");
+check("two failures at the tail are a pattern",
+  m.summariseRuns([okRun("2026-12-01T00:30:00Z"), badRun("2026-12-02T00:30:00Z"), badRun("2026-12-03T00:30:00Z")]).verdict, "pattern");
+check("three failures in a row name the streak",
+  m.summariseRuns([okRun("2026-12-01T00:30:00Z"), badRun("2026-12-02T00:30:00Z"), badRun("2026-12-03T00:30:00Z"), badRun("2026-12-04T00:30:00Z")]).streak, 3);
+check("the streak counts only the tail, not every failure",
+  m.summariseRuns([badRun("2026-12-01T00:30:00Z"), badRun("2026-12-02T00:30:00Z"), okRun("2026-12-03T00:30:00Z")]).streak, 0);
+check("an old failure that has stopped is not a pattern",
+  m.summariseRuns([badRun("2026-12-01T00:30:00Z"), badRun("2026-12-02T00:30:00Z"), okRun("2026-12-03T00:30:00Z")]).verdict, "intermittent");
+check("the sentence names the count it is talking about",
+  m.summariseRuns([badRun("2026-12-01T00:30:00Z"), badRun("2026-12-02T00:30:00Z"), badRun("2026-12-03T00:30:00Z")]).sentence.includes("3"), true);
+
 const bad = out.filter((r) => !r.ok);
 console.log(JSON.stringify({ total: out.length, failed: bad }));
 """
@@ -193,4 +245,4 @@ def test_the_draft_rules_hold_when_run(tmp_path: Path) -> None:
     assert result.returncode == 0, result.stderr
     report = json.loads(result.stdout)
     assert report["failed"] == [], report["failed"]
-    assert report["total"] == 16
+    assert report["total"] == 25

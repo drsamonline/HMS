@@ -1,5 +1,16 @@
 # Changelog
 
+## Unreleased — 2026-12-24 (a schedule's run history, and whether a failure is a pattern)
+
+### Added
+- **Run history on the scheduled-reports screen.** The table showed only the **last** run, so a job that had failed three months running read exactly like a job that failed once. The API has served `GET /maintenance/report-schedules/{id}/runs` since Batch 116 (bounded at `MAX_RUN_HISTORY` = 50) and the screen never asked for it. Each row now carries a **History** button; it asks the server once, and renders the newest ten runs (each as the same sentence the table uses) under the table, with a line naming what it is looking at when there are more.
+- **`summariseRuns(runs)` — the verdict, and it is pure.** `never` (no run recorded), `clean` (every recorded run filed), `one-off` (a single failure), `pattern` (two or more failures **at the tail** — the streak is counted from the newest run backwards), `intermittent` (failures earlier that have since stopped). The sentence carries the counts it was computed from, so the screen never says "a pattern" without saying how many.
+
+### Tests
+- `backend/tests/test_client_report_schedules_screen.py` — 8 -> 10 cases. Two new: the screen asks the server for the run history (`api.getReportScheduleRuns(`, the `#rs-history` host, and the api function itself), and the history block is built with the DOM and never with markup (`innerHTML` and template literals absent, `textContent` present) — a failure message is server text and must not be able to become markup. The node harness gains 9 `summariseRuns` cases (16 -> 25): no runs, a non-list, all filed, one failure among successes, two failures at the tail, three in a row naming the streak, the streak counting only the tail, an old failure that stopped not being a pattern, and the sentence naming its count.
+- Five mutations, each red on its own case: the history request removed, the pattern threshold raised from 2 to 3, the one-off branch disabled, the streak counting every failure instead of the tail, and the `pattern` verdict renamed.
+- Suite **1613 -> 1615 passed**, 3 skipped, 0 failed on this clone. Ruff ratchet holds at **1179**. `scripts/check_frontend_escaping.py` clean.
+
 ## Unreleased — 2026-12-23 (the schedule has a screen, not only an endpoint)
 
 ### Added

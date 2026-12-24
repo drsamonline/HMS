@@ -149,6 +149,74 @@ export function describeRun(run) {
   return `Failed ${when} · ${run.error || "no reason recorded"}`;
 }
 
+/**
+ * What a job's recorded runs say about it — a one-off failure, or a pattern.
+ *
+ * The table shows only the LAST run, so a job that has failed three months running
+ * reads exactly like a job that failed once. The server keeps the last
+ * MAX_RUN_HISTORY (50) runs and `GET /{id}/runs` returns them oldest-first, so the
+ * tail of the list is where "still failing" lives. This counts what the server
+ * recorded and names the shape; it does not guess a cause.
+ */
+export function summariseRuns(runs) {
+  const list = Array.isArray(runs) ? runs : [];
+  if (list.length === 0) {
+    return {
+      total: 0,
+      successes: 0,
+      failures: 0,
+      streak: 0,
+      verdict: "never",
+      sentence: "No run has been recorded for this schedule yet.",
+    };
+  }
+  const failures = list.filter((run) => run?.status !== "success").length;
+  const successes = list.length - failures;
+  let streak = 0;
+  for (let i = list.length - 1; i >= 0; i -= 1) {
+    if (list[i]?.status !== "success") streak += 1;
+    else break;
+  }
+  if (failures === 0) {
+    return {
+      total: list.length,
+      successes,
+      failures,
+      streak,
+      verdict: "clean",
+      sentence: `All ${list.length} recorded run${list.length === 1 ? "" : "s"} filed.`,
+    };
+  }
+  if (streak >= 2) {
+    return {
+      total: list.length,
+      successes,
+      failures,
+      streak,
+      verdict: "pattern",
+      sentence: `The last ${streak} runs failed — ${failures} of ${list.length} recorded runs failed. That is a pattern, not a one-off.`,
+    };
+  }
+  if (failures === 1) {
+    return {
+      total: list.length,
+      successes,
+      failures,
+      streak,
+      verdict: "one-off",
+      sentence: `One failure in ${list.length} recorded run${list.length === 1 ? "" : "s"} — a one-off.`,
+    };
+  }
+  return {
+    total: list.length,
+    successes,
+    failures,
+    streak,
+    verdict: "intermittent",
+    sentence: `${failures} of ${list.length} recorded runs failed, but the latest one filed — not a standing failure.`,
+  };
+}
+
 function optionList(values, labels, selected) {
   return values
     .map((value) => {
@@ -197,7 +265,8 @@ export async function openReportSchedulesPanel(host) {
     <table class="data-table" id="rs-table">
       <thead><tr><th>Name</th><th>Report</th><th>Cadence</th><th>Next run</th><th>Last run</th><th>Actions</th></tr></thead>
       <tbody id="rs-jobs"><tr><td colspan="6">Loading…</td></tr></tbody>
-    </table>`;
+    </table>
+    <div id="rs-history" class="content-panel" hidden></div>`;
 
   host.appendChild(panel);
 
@@ -253,6 +322,7 @@ export async function openReportSchedulesPanel(host) {
       const actions = document.createElement("td");
       actions.className = "button-row";
       actions.appendChild(actionButton("Run now", "rs-run", job.id));
+      actions.appendChild(actionButton("History", "rs-history secondary", job.id));
       const toggle = actionButton(job.enabled ? "Pause" : "Resume", "rs-toggle secondary", job.id, { enabled: job.enabled ? "1" : "0" });
       actions.appendChild(toggle);
       if (artifact) actions.appendChild(actionButton("Download", "rs-download secondary", job.id, { artifact }));
@@ -296,13 +366,77 @@ export async function openReportSchedulesPanel(host) {
     }
   });
 
+  /* Run history. The list is asked for only when someone opens it — one request per
+   * click, not one per row on every refresh — and every cell is textContent, so a
+   * failure message from the server is text and never markup. */
+  const historyHost = $("#rs-history");
+
+  const showHistory = async (jobId, jobName) => {
+    try {
+      const runs = await api.getReportScheduleRuns(jobId);
+      const summary = summariseRuns(runs);
+      historyHost.replaceChildren();
+      historyHost.hidden = false;
+
+      const heading = document.createElement("h4");
+      heading.textContent = "Run history — " + jobName;
+      historyHost.appendChild(heading);
+
+      const sentence = document.createElement("p");
+      sentence.className = "rs-verdict rs-" + summary.verdict;
+      sentence.textContent = summary.sentence;
+      historyHost.appendChild(sentence);
+
+      if (summary.total === 0) return;
+
+      const table = document.createElement("table");
+      table.className = "data-table";
+      const head = document.createElement("thead");
+      const headRow = document.createElement("tr");
+      const headCell = document.createElement("th");
+      headCell.textContent = "Run";
+      headRow.appendChild(headCell);
+      head.appendChild(headRow);
+      table.appendChild(head);
+
+      const body = document.createElement("tbody");
+      // Newest first: the run a reader is asking about is the one at the top.
+      for (const run of runs.slice().reverse().slice(0, 10)) {
+        const row = document.createElement("tr");
+        row.className = run?.status === "success" ? "rs-run-ok" : "rs-run-failed";
+        const cell = document.createElement("td");
+        cell.textContent = describeRun(run);
+        row.appendChild(cell);
+        body.appendChild(row);
+      }
+      table.appendChild(body);
+      historyHost.appendChild(table);
+
+      if (summary.total > 10) {
+        const more = document.createElement("p");
+        more.textContent = "Showing the newest 10 of " + summary.total + " recorded runs.";
+        historyHost.appendChild(more);
+      }
+    } catch (error) {
+      historyHost.replaceChildren();
+      historyHost.hidden = false;
+      const failure = document.createElement("p");
+      failure.className = "status-box error";
+      failure.textContent = error?.message || "The run history could not be read.";
+      historyHost.appendChild(failure);
+    }
+  };
+
   $("#rs-jobs").addEventListener("click", async (event) => {
     const button = event.target.closest("button");
     if (!button) return;
     const jobId = button.dataset.job;
     const jobName = button.closest("tr")?.querySelector("td")?.textContent || "this report";
     try {
-      if (button.classList.contains("rs-run")) {
+      if (button.classList.contains("rs-history")) {
+        await showHistory(jobId, jobName);
+        return;
+      } else if (button.classList.contains("rs-run")) {
         const run = await api.fireReportSchedule(jobId);
         setStatus(describeRun(run), run.status === "success" ? "success" : "error");
       } else if (button.classList.contains("rs-toggle")) {
