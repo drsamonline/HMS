@@ -1,5 +1,17 @@
 # Changelog
 
+## Unreleased — 2026-12-25 (a failed run can be retried, and the retry says what changed)
+
+### Added
+- **Retry on a failed run, and what the retry changed.** A failed run recorded an `error` and nothing an administrator could act on. Each failed row of the run history now carries a **Retry** button — failed rows only, a run that filed has nothing to retry. It fires the same job through the same `POST /maintenance/report-schedules/{id}/run` route **Run now** uses (no new endpoint), then re-reads the history so the new run is at the top.
+- **`compareRetry(previous, fresh)` — pure, so it runs under node.** `filed` (the retry produced a PDF, named with its size and the reason the run it replaced had failed), `same` (it failed with the same reason again — a standing fault, not a new one) or `different` (it failed for another reason, and the sentence carries both reasons; a failure after a run that had filed is a new failure). An empty error on either side compares as an empty reason rather than as a match on `undefined`.
+
+### Tests
+- `backend/tests/test_client_report_schedules_screen.py` — 10 -> 11 cases. New: the history offers a Retry on the failed rows only, the button is actually appended to the row, the history host's click handler calls `api.fireReportSchedule`, compares with `compareRetry` and puts `verdict.sentence` on the status line. The node harness gains 8 `compareRetry` cases (25 -> 33): filed, filed naming the old reason, filed naming its own size, same reason, different reason, a different-reason sentence naming both, no reason on either side, and a failure after a run that had filed.
+- Five mutations, each red on its own case: same/different swapped, the Retry button appended nowhere, the `compareRetry` call replaced by the new run alone, the `filed` outcome renamed, the Retry kept on successful rows too.
+- Suite **1615 -> 1616 passed**, 3 skipped, 0 failed on this clone. Ruff ratchet holds at **1179**. `scripts/check_frontend_escaping.py --strict` clean.
+
+
 ## Unreleased — 2026-12-24 (a schedule's run history, and whether a failure is a pattern)
 
 ### Added

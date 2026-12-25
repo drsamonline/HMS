@@ -23,6 +23,11 @@ once; the API has always served ``GET /{id}/runs`` and the screen never asked. T
 screen now asks, and ``summariseRuns()`` is pure, so it is run for real too: the
 verdict is pinned to the shape of the list (a lone failure is a one-off, two or more
 failures at the tail are a pattern, an earlier failure followed by a success is not).
+
+A failed run recorded an error and nothing an administrator could act on. Each failed
+row of the history now carries a Retry, which fires the job again through the same
+``/run`` route Run now uses and then says what changed: ``compareRetry()`` is pure and
+run for real too — filed, the same reason again, or a different reason.
 """
 from __future__ import annotations
 
@@ -166,6 +171,29 @@ def test_the_history_is_built_with_the_dom_and_never_with_markup() -> None:
     assert "textContent" in body
 
 
+def test_a_failed_run_carries_a_retry_that_says_what_changed() -> None:
+    """A failed run recorded an error and nothing an admin could act on.
+
+    The history offers a Retry on the failed rows only, it fires the job through the
+    route that already exists (``api.fireReportSchedule``), and it compares the run it
+    gets back with the failed run it replaces rather than printing the new run alone.
+    """
+
+    source = _module()
+    assert "export function compareRetry(" in source, "compareRetry is not exported"
+    history = re.search(r"const showHistory = async \(jobId, jobName\) => \{(.*?)\n  \};", source, re.S)
+    assert history, "showHistory is not declared in report_schedules.js"
+    body = history.group(1)
+    assert "rs-retry" in body, "the run history offers no Retry on a failed run"
+    assert 'if (run?.status !== "success") {' in body, "the Retry is not kept to the failed rows"
+    assert "actionCell.appendChild(retry)" in body, "the Retry is built and never put in the row"
+    handler = re.search(r'historyHost\.addEventListener\("click", async \(event\) => \{(.*?)\n  \}\);', source, re.S)
+    assert handler, "no click handler is bound to the history host"
+    assert "api.fireReportSchedule(" in handler.group(1), "the Retry does not fire the job"
+    assert "compareRetry(" in handler.group(1), "the Retry does not compare with the run it replaces"
+    assert "setStatus(verdict.sentence" in handler.group(1), "the Retry does not say what changed"
+
+
 # ----------------------------------------------------------- the behaviour checks
 NODE_HARNESS = r"""
 const moduleUrl = new URL("./report_schedules.mjs", import.meta.url);
@@ -227,6 +255,23 @@ check("an old failure that has stopped is not a pattern",
 check("the sentence names the count it is talking about",
   m.summariseRuns([badRun("2026-12-01T00:30:00Z"), badRun("2026-12-02T00:30:00Z"), badRun("2026-12-03T00:30:00Z")]).sentence.includes("3"), true);
 
+check("a retry that files is filed",
+  m.compareRetry(badRun("2026-12-23T00:30:00Z"), okRun("2026-12-24T00:30:00Z")).outcome, "filed");
+check("a retry that files names the failure it replaced",
+  m.compareRetry(badRun("2026-12-23T00:30:00Z"), okRun("2026-12-24T00:30:00Z")).sentence.includes("no rows"), true);
+check("a retry that files names its own size",
+  m.compareRetry(badRun("2026-12-23T00:30:00Z"), { fired_at: "2026-12-24T00:30:00Z", status: "success", artifact: "a.pdf", bytes: 2048 }).sentence.includes("2.0 kB"), true);
+check("the same reason again is the same",
+  m.compareRetry(badRun("2026-12-23T00:30:00Z"), badRun("2026-12-24T00:30:00Z")).outcome, "same");
+check("a different reason is different",
+  m.compareRetry(badRun("2026-12-23T00:30:00Z"), { fired_at: "2026-12-24T00:30:00Z", status: "failed", error: "database is locked" }).outcome, "different");
+check("a different reason names both reasons",
+  (() => { const s = m.compareRetry(badRun("2026-12-23T00:30:00Z"), { fired_at: "2026-12-24T00:30:00Z", status: "failed", error: "database is locked" }).sentence; return s.includes("database is locked") && s.includes("no rows"); })(), true);
+check("a failure with no reason on either side is the same",
+  m.compareRetry({ fired_at: "2026-12-23T00:30:00Z", status: "failed" }, { fired_at: "2026-12-24T00:30:00Z", status: "failed" }).outcome, "same");
+check("a failure after a run that had filed is a new failure",
+  m.compareRetry(okRun("2026-12-23T00:30:00Z"), badRun("2026-12-24T00:30:00Z")).outcome, "different");
+
 const bad = out.filter((r) => !r.ok);
 console.log(JSON.stringify({ total: out.length, failed: bad }));
 """
@@ -245,4 +290,4 @@ def test_the_draft_rules_hold_when_run(tmp_path: Path) -> None:
     assert result.returncode == 0, result.stderr
     report = json.loads(result.stdout)
     assert report["failed"] == [], report["failed"]
-    assert report["total"] == 25
+    assert report["total"] == 33

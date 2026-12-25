@@ -217,6 +217,46 @@ export function summariseRuns(runs) {
   };
 }
 
+/**
+ * What a retry changed — the run it replaces against the run it produced.
+ *
+ * A failed run records an error and nothing an administrator can act on. Retrying
+ * it fires the same job again through the same route the server already serves, and
+ * this says whether that changed anything: `filed` (the retry produced a PDF),
+ * `same` (it failed with the same reason, so the fault is standing) or `different`
+ * (it failed for another reason, which is itself information). Pure, so it runs
+ * under node in backend/tests/test_client_report_schedules_screen.py.
+ */
+export function compareRetry(previous, fresh) {
+  const before = String(previous?.error ?? "").trim();
+  const hadFailed = !previous || previous.status !== "success";
+  if (fresh?.status === "success") {
+    const size = Number(fresh.bytes || 0);
+    const kb = size ? `${(size / 1024).toFixed(1)} kB` : "size not recorded";
+    return {
+      outcome: "filed",
+      sentence: `Retry filed (${kb}) — the run it replaces had failed: ${before || "no reason recorded"}.`,
+    };
+  }
+  const now = String(fresh?.error ?? "").trim();
+  if (!hadFailed) {
+    return {
+      outcome: "different",
+      sentence: `Retry failed: ${now || "no reason recorded"}. The run before it had filed, so this is a new failure.`,
+    };
+  }
+  if (now === before) {
+    return {
+      outcome: "same",
+      sentence: `Retry failed with the same reason — nothing changed: ${now || "no reason recorded"}.`,
+    };
+  }
+  return {
+    outcome: "different",
+    sentence: `Retry failed for a different reason: ${now || "no reason recorded"}. The run before it said: ${before || "no reason recorded"}.`,
+  };
+}
+
 function optionList(values, labels, selected) {
   return values
     .map((value) => {
@@ -370,10 +410,12 @@ export async function openReportSchedulesPanel(host) {
    * click, not one per row on every refresh — and every cell is textContent, so a
    * failure message from the server is text and never markup. */
   const historyHost = $("#rs-history");
+  let historyRuns = [];
 
   const showHistory = async (jobId, jobName) => {
     try {
       const runs = await api.getReportScheduleRuns(jobId);
+      historyRuns = Array.isArray(runs) ? runs : [];
       const summary = summariseRuns(runs);
       historyHost.replaceChildren();
       historyHost.hidden = false;
@@ -393,20 +435,35 @@ export async function openReportSchedulesPanel(host) {
       table.className = "data-table";
       const head = document.createElement("thead");
       const headRow = document.createElement("tr");
-      const headCell = document.createElement("th");
-      headCell.textContent = "Run";
-      headRow.appendChild(headCell);
+      for (const heading of ["Run", "Action"]) {
+        const headCell = document.createElement("th");
+        headCell.textContent = heading;
+        headRow.appendChild(headCell);
+      }
       head.appendChild(headRow);
       table.appendChild(head);
 
       const body = document.createElement("tbody");
       // Newest first: the run a reader is asking about is the one at the top.
-      for (const run of runs.slice().reverse().slice(0, 10)) {
+      const shown = historyRuns.map((run, index) => ({ run, index })).reverse().slice(0, 10);
+      for (const { run, index } of shown) {
         const row = document.createElement("tr");
         row.className = run?.status === "success" ? "rs-run-ok" : "rs-run-failed";
         const cell = document.createElement("td");
         cell.textContent = describeRun(run);
         row.appendChild(cell);
+        const actionCell = document.createElement("td");
+        if (run?.status !== "success") {
+          const retry = document.createElement("button");
+          retry.type = "button";
+          retry.className = "rs-retry secondary";
+          retry.textContent = "Retry";
+          retry.dataset.job = String(jobId);
+          retry.dataset.run = String(index);
+          retry.dataset.name = jobName;
+          actionCell.appendChild(retry);
+        }
+        row.appendChild(actionCell);
         body.appendChild(row);
       }
       table.appendChild(body);
@@ -426,6 +483,29 @@ export async function openReportSchedulesPanel(host) {
       historyHost.appendChild(failure);
     }
   };
+
+  /* Retry a failed run. It fires the same job through the same route Run now
+   * uses, then says what changed against the run it replaces — a failure that
+   * recurs with the same reason is a standing fault, not a new one. */
+  historyHost.addEventListener("click", async (event) => {
+    const button = event.target.closest("button");
+    if (!button || !button.classList.contains("rs-retry")) return;
+    const jobId = button.dataset.job;
+    const jobName = button.dataset.name || "this report";
+    const previous = historyRuns[Number(button.dataset.run)];
+    button.disabled = true;
+    try {
+      const fresh = await api.fireReportSchedule(jobId);
+      const verdict = compareRetry(previous, fresh);
+      setStatus(verdict.sentence, verdict.outcome === "filed" ? "success" : "error");
+      await showHistory(jobId, jobName);
+      await refresh();
+    } catch (error) {
+      setStatus(error?.message || "The retry failed.", "error");
+    } finally {
+      button.disabled = false;
+    }
+  });
 
   $("#rs-jobs").addEventListener("click", async (event) => {
     const button = event.target.closest("button");
