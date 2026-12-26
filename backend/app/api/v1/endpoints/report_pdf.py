@@ -139,7 +139,7 @@ async def run_schedule_now(job_id: int, db: DatabaseSession, user: CurrentUserDe
 async def schedule_runs(job_id: int, db: DatabaseSession, user: CurrentUserDependency):
     await _require_admin(db, actor_id(user))
     await report_scheduler_service._get_row(db, job_id)  # 404 if unknown
-    return report_scheduler_service.job_runs(job_id)
+    return await report_scheduler_service.job_runs(db, job_id)
 
 
 @schedule_router.get(

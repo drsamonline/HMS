@@ -10,8 +10,10 @@ last-run status.
 Design notes:
 * Job definitions persist in the existing ``SystemSetting`` table under the
   ``report_schedule:<id>`` key (JSON payload) — no schema migration needed.
-* Runs are kept in-process (bounded history) — durable history belongs to
-  the backup pipeline.
+* Runs persist in ``SystemSetting`` under the ``report_runs:<id>`` key (JSON
+  list, bounded to ``MAX_RUN_HISTORY``) beside the job's own row — no schema
+  migration needed.  They were an in-process dict until B134, so the first
+  restart erased every recorded run and the History screen read "Never run".
 * A failing fire never escapes into the loop: the run is recorded as
   ``failed`` with the error text and the schedule still advances.
 """
@@ -37,6 +39,7 @@ from app.services.reporting import reporting_service
 logger = logging.getLogger("hhms.reports.scheduler")
 
 SETTING_KEY_PREFIX = "report_schedule:"
+RUNS_KEY_PREFIX = "report_runs:"
 CADENCES = ("daily", "weekly", "monthly")
 MAX_RUN_HISTORY = 50
 
@@ -116,6 +119,22 @@ def nch_return_period(
     return start, end
 
 
+def parse_runs(raw: Any) -> list[dict[str, Any]]:
+    """A stored run list, or ``[]`` when the row cannot be read.
+
+    A corrupt history row must not take the schedule screen down with it: the
+    history is the record of a run, not the run itself.  Anything that is not a
+    JSON list of objects is read as no history at all.
+    """
+    try:
+        data = json.loads(raw)
+    except (TypeError, ValueError):
+        return []
+    if not isinstance(data, list):
+        return []
+    return [run for run in data if isinstance(run, dict)]
+
+
 def scheduled_reports_dir() -> Path:
     root = Path(get_settings().ROOT_DIR) / "data" / "scheduled_reports"
     root.mkdir(parents=True, exist_ok=True)
@@ -125,8 +144,57 @@ def scheduled_reports_dir() -> Path:
 class ReportSchedulerService:
     """CRUD + execution for recurring report jobs."""
 
-    def __init__(self) -> None:
-        self._runs: dict[int, list[dict[str, Any]]] = {}
+    # ------------------------------------------------------------------ runs
+
+    async def _run_rows(self, db: AsyncSession) -> dict[int, list[dict[str, Any]]]:
+        """Every persisted run list, keyed by job id — one query for the whole list."""
+        rows = (
+            await db.execute(
+                select(SystemSetting).where(SystemSetting.setting_key.like(f"{RUNS_KEY_PREFIX}%"))
+            )
+        ).scalars().all()
+        out: dict[int, list[dict[str, Any]]] = {}
+        for row in rows:
+            try:
+                job_id = int(row.setting_key[len(RUNS_KEY_PREFIX):])
+            except ValueError:
+                continue
+            out[job_id] = parse_runs(row.setting_value)
+        return out
+
+    async def _load_runs(self, db: AsyncSession, job_id: int) -> list[dict[str, Any]]:
+        row = (
+            await db.execute(
+                select(SystemSetting).where(
+                    SystemSetting.setting_key == f"{RUNS_KEY_PREFIX}{job_id}"
+                )
+            )
+        ).scalar_one_or_none()
+        return [] if row is None else parse_runs(row.setting_value)
+
+    async def _save_runs(
+        self, db: AsyncSession, job_id: int, runs: list[dict[str, Any]]
+    ) -> None:
+        """Write the bounded history back.  One row per job, beside the job's own row."""
+        kept = runs[-MAX_RUN_HISTORY:]
+        key = f"{RUNS_KEY_PREFIX}{job_id}"
+        row = (
+            await db.execute(select(SystemSetting).where(SystemSetting.setting_key == key))
+        ).scalar_one_or_none()
+        payload = json.dumps(kept, sort_keys=True)
+        if row is None:
+            db.add(
+                SystemSetting(
+                    setting_key=key,
+                    setting_value=payload,
+                    setting_type="json",
+                    description=f"Report schedule runs: {job_id}",
+                    is_editable=False,
+                )
+            )
+        else:
+            row.setting_value = payload
+        await db.commit()
 
     # ------------------------------------------------------------------ CRUD
 
@@ -138,13 +206,14 @@ class ReportSchedulerService:
                 .order_by(SystemSetting.setting_key)
             )
         ).scalars().all()
+        runs = await self._run_rows(db)
         jobs = []
         for row in rows:
             try:
                 job = json.loads(row.setting_value)
             except (TypeError, ValueError):
                 continue
-            job["last_run"] = self._runs.get(job.get("id"), [])[-1:] or None
+            job["last_run"] = runs.get(job.get("id"), [])[-1:] or None
             jobs.append(job)
         return jobs
 
@@ -219,11 +288,20 @@ class ReportSchedulerService:
     async def delete_job(self, db: AsyncSession, job_id: int) -> None:
         row = await self._get_row(db, job_id)
         await db.delete(row)
+        runs_row = (
+            await db.execute(
+                select(SystemSetting).where(
+                    SystemSetting.setting_key == f"{RUNS_KEY_PREFIX}{job_id}"
+                )
+            )
+        ).scalar_one_or_none()
+        if runs_row is not None:
+            await db.delete(runs_row)
         await db.commit()
-        self._runs.pop(job_id, None)
 
-    def job_runs(self, job_id: int) -> list[dict[str, Any]]:
-        return list(self._runs.get(job_id, []))
+    async def job_runs(self, db: AsyncSession, job_id: int) -> list[dict[str, Any]]:
+        """The persisted run history for one job — the same list after a restart."""
+        return await self._load_runs(db, job_id)
 
     # ------------------------------------------------------------- execution
 
@@ -275,8 +353,9 @@ class ReportSchedulerService:
             job["next_run_at"] = self._advance(job, now)
             row.setting_value = json.dumps(job, sort_keys=True)
             await db.commit()
-            self._runs.setdefault(job_id, []).append(run)
-            self._runs[job_id] = self._runs[job_id][-MAX_RUN_HISTORY:]
+            history = await self._load_runs(db, job_id)
+            history.append(run)
+            await self._save_runs(db, job_id, history)
         return run
 
     async def _build_envelope(self, db: AsyncSession, job: dict[str, Any]) -> dict[str, Any]:

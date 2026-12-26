@@ -1,5 +1,18 @@
 # Changelog
 
+## Unreleased — 2026-12-26 (a schedule's run history survives a restart)
+
+### Changed
+- **The run history of a scheduled report now persists.** It lived in `ReportSchedulerService._runs`, a dict on the process, so the first restart erased every recorded run: the History screen read "Never run" again and the retry's `compareRetry` had nothing to compare against — a standing fault read as a new one and a fixed job read as a first run. Runs are now written to the existing `SystemSetting` table under `report_runs:<id>` (a JSON list, bounded to `MAX_RUN_HISTORY` = 50) beside the job's own `report_schedule:<id>` row — no schema migration, the same pattern the job definitions already use.
+- **`job_runs(db, job_id)` is now async** and reads the stored list; the `GET /maintenance/report-schedules/{id}/runs` route awaits it. `list_jobs()` reads every history row in one query so `last_run` is the persisted last run too.
+- **Deleting a job deletes its history row** with it. A history row that cannot be read (not JSON, or not a list of objects) reads as no history rather than breaking the schedule list.
+
+### Tests
+- `backend/tests/test_batch134_report_runs_survive_restart.py` — 8 cases. A **fresh service instance** (the restart) reads the two runs the old one fired and the same `last_run` on the job list; a **failed** run survives too, error text included; the history stays **bounded** at 50 and keeps the newest; deleting a job removes its history row; a corrupt row reads as no history; `parse_runs` drops non-object entries; and `_runs` no longer exists on a new service.
+- Six mutations each red on their own case: the save removed from `fire_job` (4 red), the bound removed (1), the delete of the history row removed (1), a corrupt row raised instead of read as empty (2), `last_run` read as always `None` (1), `job_runs` answering `[]` (3).
+- Suite **1616 -> 1624 passed**, 3 skipped, 0 failed on this clone. Ruff ratchet holds at **1179**. `scripts/check_frontend_escaping.py --strict` clean, `scripts/check_source_text.py` clean.
+
+
 ## Unreleased — 2026-12-25 (a failed run can be retried, and the retry says what changed)
 
 ### Added

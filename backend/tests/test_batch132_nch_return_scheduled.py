@@ -218,7 +218,7 @@ def test_a_scheduled_nch_return_fires_and_writes_a_pdf(tmp_path, monkeypatch) ->
             cadence="monthly",
         )
         run = await service.fire_job(session, job["id"], now=MONTH_END)
-        return job, run, service.job_runs(job["id"])
+        return job, run, await service.job_runs(session, job["id"])
 
     job, run, history = _scenario(fire)()
     assert job["envelope_type"] == "nch_return_print"
@@ -257,7 +257,7 @@ def test_a_bad_period_records_a_failed_run_instead_of_crashing_the_scheduler(
             cadence="monthly",
         )
         run = await service.fire_job(session, job["id"], now=MONTH_END)
-        return run, service.job_runs(job["id"])
+        return run, await service.job_runs(session, job["id"])
 
     run, history = _scenario(fire)()
     assert run["status"] == "failed"
