@@ -1,5 +1,18 @@
 # Changelog
 
+## Unreleased — 2026-12-27 (the run history says how old its newest run is)
+
+### Added
+- **The run history now says how old the newest recorded run is, and whether that is too old for its cadence.** The history is durable but unbounded in age: a job that has not run for a year still shows its 50 old rows, every one of them filed, and `summariseRuns()` counts them as `clean` — the screen read a schedule that had stopped filing as health. The History panel now carries one line under the verdict: `Newest recorded run: 2026-12-23 00:30 — 4 days ago.` When the age is past the cadence's own limit the line says so, names the limit it used, and names the cadence it was read for — `A monthly schedule should have run in the last 62 days, so the runs below are old ones: this schedule is not filing.`
+- **`newestRunAge(runs, now, cadence)` — pure, so it runs under node.** The newest run is the LAST entry (the server returns them oldest-first, the same end `summariseRuns()` counts the streak from). Returns `{ newest, ageDays, stale, sentence }`. `STALE_AFTER_DAYS` is two of the cadence's own intervals — daily 2, weekly 14, monthly 62 — and `stale` is `ageDays > limit`, so exactly the limit is not stale. An unknown cadence still says the age and is never called stale; a run with no readable `fired_at` says the date cannot be read rather than guessing. No run recorded returns an empty sentence (the verdict already says "Never run").
+- The History button now hands the row's cadence to the panel (it was already on the row) so the limit is the schedule's own; the retry handler keeps the cadence it was opened with.
+
+### Tests
+- `backend/tests/test_client_report_schedules_screen.py` — 11 -> 13 cases. New: the history asks `newestRunAge`, appends its line, and the row's cadence is passed to `showHistory`; `STALE_AFTER_DAYS` has an entry for exactly the server's `CADENCES` and every limit is positive. The node harness gains 19 `newestRunAge` cases (33 -> 52): no runs, the newest is the last entry, fired today, the daily boundary (exactly 2 days is not stale, 3 is), weekly 5 vs 20, monthly 40 vs 100, a year named in days, the stale sentence naming its limit and its cadence and saying the schedule is not filing, an unknown cadence never stale but still aged, and a run with no readable date.
+- Seven mutations, each red on its own case: the boundary made `>=`, the stale branch disabled, the newest taken from the first entry, the monthly limit 62 -> 31, the age line's text emptied, the cadence not passed to `showHistory`, and the cadence dropped from the stale sentence.
+- Suite **1624 -> 1626 passed**, 3 skipped, 0 failed on this clone. Ruff ratchet holds at **1179**. `scripts/check_frontend_escaping.py --strict` clean, `scripts/check_source_text.py` clean.
+
+
 ## Unreleased — 2026-12-26 (a schedule's run history survives a restart)
 
 ### Changed

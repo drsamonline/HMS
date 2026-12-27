@@ -257,6 +257,55 @@ export function compareRetry(previous, fresh) {
   };
 }
 
+/* How old a schedule's newest recorded run may be before it is called stale, per
+ * cadence — two of the cadence's own intervals. The history counts the runs it has
+ * (50 of them, all filed) and cannot see that the newest of them is a year old, so a
+ * job that stopped filing read as health. These are the limits `newestRunAge()` uses. */
+export const STALE_AFTER_DAYS = { daily: 2, weekly: 14, monthly: 62 };
+
+/**
+ * How old the newest recorded run is, and whether that is too old for its cadence.
+ *
+ * The server returns the runs oldest-first, bounded at MAX_RUN_HISTORY (50), so the
+ * newest is the LAST entry — the same end `summariseRuns()` counts the streak from.
+ * Returns `{ newest, ageDays, stale, sentence }`; the sentence is "" when no run has
+ * been recorded (the verdict already says "Never run"). `stale` is false when the
+ * cadence is unknown or the run carries no readable date: this says what it can see,
+ * and it does not call a schedule stale on a date it cannot read. Pure, so it runs
+ * under node in backend/tests/test_client_report_schedules_screen.py.
+ */
+export function newestRunAge(runs, now = Date.now(), cadence = "") {
+  const list = Array.isArray(runs) ? runs : [];
+  if (list.length === 0) {
+    return { newest: null, ageDays: null, stale: false, sentence: "" };
+  }
+  const newest = list[list.length - 1];
+  const firedMs = Date.parse(String(newest?.fired_at ?? ""));
+  const nowMs = now instanceof Date ? now.getTime() : typeof now === "number" ? now : Date.parse(String(now));
+  if (!Number.isFinite(firedMs) || !Number.isFinite(nowMs)) {
+    return {
+      newest,
+      ageDays: null,
+      stale: false,
+      sentence: "The newest recorded run carries no readable date, so how old it is cannot be said.",
+    };
+  }
+  const ageDays = Math.max(0, Math.floor((nowMs - firedMs) / 86400000));
+  const when = String(newest?.fired_at ?? "").replace("T", " ").slice(0, 16);
+  const ago = ageDays === 0 ? "today" : ageDays === 1 ? "1 day ago" : `${ageDays} days ago`;
+  const limit = Number(STALE_AFTER_DAYS[cadence] ?? 0);
+  const stale = limit > 0 && ageDays > limit;
+  if (stale) {
+    return {
+      newest,
+      ageDays,
+      stale,
+      sentence: `Newest recorded run: ${when} — ${ago}. A ${cadence} schedule should have run in the last ${limit} days, so the runs below are old ones: this schedule is not filing.`,
+    };
+  }
+  return { newest, ageDays, stale, sentence: `Newest recorded run: ${when} — ${ago}.` };
+}
+
 function optionList(values, labels, selected) {
   return values
     .map((value) => {
@@ -411,8 +460,10 @@ export async function openReportSchedulesPanel(host) {
    * failure message from the server is text and never markup. */
   const historyHost = $("#rs-history");
   let historyRuns = [];
+  let historyCadence = "";
 
-  const showHistory = async (jobId, jobName) => {
+  const showHistory = async (jobId, jobName, cadence = "") => {
+    historyCadence = cadence;
     try {
       const runs = await api.getReportScheduleRuns(jobId);
       historyRuns = Array.isArray(runs) ? runs : [];
@@ -428,6 +479,14 @@ export async function openReportSchedulesPanel(host) {
       sentence.className = "rs-verdict rs-" + summary.verdict;
       sentence.textContent = summary.sentence;
       historyHost.appendChild(sentence);
+
+      const age = newestRunAge(runs, new Date(), historyCadence);
+      if (age.sentence) {
+        const ageLine = document.createElement("p");
+        ageLine.className = age.stale ? "rs-age rs-age-stale" : "rs-age";
+        ageLine.textContent = age.sentence;
+        historyHost.appendChild(ageLine);
+      }
 
       if (summary.total === 0) return;
 
@@ -498,7 +557,7 @@ export async function openReportSchedulesPanel(host) {
       const fresh = await api.fireReportSchedule(jobId);
       const verdict = compareRetry(previous, fresh);
       setStatus(verdict.sentence, verdict.outcome === "filed" ? "success" : "error");
-      await showHistory(jobId, jobName);
+      await showHistory(jobId, jobName, historyCadence);
       await refresh();
     } catch (error) {
       setStatus(error?.message || "The retry failed.", "error");
@@ -514,7 +573,8 @@ export async function openReportSchedulesPanel(host) {
     const jobName = button.closest("tr")?.querySelector("td")?.textContent || "this report";
     try {
       if (button.classList.contains("rs-history")) {
-        await showHistory(jobId, jobName);
+        const cadence = button.closest("tr")?.querySelectorAll("td")?.[2]?.textContent || "";
+        await showHistory(jobId, jobName, cadence);
         return;
       } else if (button.classList.contains("rs-run")) {
         const run = await api.fireReportSchedule(jobId);

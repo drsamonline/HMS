@@ -28,6 +28,13 @@ A failed run recorded an error and nothing an administrator could act on. Each f
 row of the history now carries a Retry, which fires the job again through the same
 ``/run`` route Run now uses and then says what changed: ``compareRetry()`` is pure and
 run for real too — filed, the same reason again, or a different reason.
+
+The history is durable but unbounded in age: a job that has not run for a year still
+shows its 50 old rows, every one of them filed, and the verdict counts them as clean.
+The panel now says how old the newest run is and whether that is older than its cadence
+allows — ``newestRunAge()`` is pure and run for real too, and ``STALE_AFTER_DAYS`` is
+compared against the server's cadences so a cadence the server gains cannot go
+without a limit.
 """
 from __future__ import annotations
 
@@ -163,7 +170,7 @@ def test_the_history_is_built_with_the_dom_and_never_with_markup() -> None:
     """A failure message is server text; it must not be able to become markup."""
 
     source = _module()
-    block = re.search(r"const showHistory = async \(jobId, jobName\) => \{(.*?)\n  \};", source, re.S)
+    block = re.search(r"const showHistory = async \(jobId, jobName[^)]*\) => \{(.*?)\n  \};", source, re.S)
     assert block, "showHistory is not declared in report_schedules.js"
     body = block.group(1)
     assert "innerHTML" not in body
@@ -181,7 +188,7 @@ def test_a_failed_run_carries_a_retry_that_says_what_changed() -> None:
 
     source = _module()
     assert "export function compareRetry(" in source, "compareRetry is not exported"
-    history = re.search(r"const showHistory = async \(jobId, jobName\) => \{(.*?)\n  \};", source, re.S)
+    history = re.search(r"const showHistory = async \(jobId, jobName[^)]*\) => \{(.*?)\n  \};", source, re.S)
     assert history, "showHistory is not declared in report_schedules.js"
     body = history.group(1)
     assert "rs-retry" in body, "the run history offers no Retry on a failed run"
@@ -192,6 +199,38 @@ def test_a_failed_run_carries_a_retry_that_says_what_changed() -> None:
     assert "api.fireReportSchedule(" in handler.group(1), "the Retry does not fire the job"
     assert "compareRetry(" in handler.group(1), "the Retry does not compare with the run it replaces"
     assert "setStatus(verdict.sentence" in handler.group(1), "the Retry does not say what changed"
+
+
+def test_the_history_says_how_old_the_newest_run_is() -> None:
+    """A job silent for a year still shows its 50 old rows, and the verdict calls them clean.
+
+    ``summariseRuns`` counts the runs it was given; it cannot see that the newest of them
+    is old. The panel now says the age of the newest run and whether that is older than
+    the cadence allows, and the cadence comes from the row the History button was on.
+    """
+
+    source = _module()
+    assert "export function newestRunAge(" in source, "newestRunAge is not exported"
+    history = re.search(r"const showHistory = async \(jobId, jobName(?:, cadence = \"\")?\) => \{(.*?)\n  \};", source, re.S)
+    assert history, "showHistory is not declared in report_schedules.js"
+    body = history.group(1)
+    assert "newestRunAge(runs" in body, "the history never asks how old the newest run is"
+    assert "ageLine.textContent = age.sentence" in body, "the age is computed and never shown"
+    assert "historyHost.appendChild(ageLine)" in body, "the age line is built and never put on the page"
+    jobs = re.search(r'\$\("#rs-jobs"\)\.addEventListener\("click", async \(event\) => \{(.*?)\n  \}\);', source, re.S)
+    assert jobs, "no click handler is bound to the schedule table"
+    assert "showHistory(jobId, jobName, cadence)" in jobs.group(1), "the row's cadence is not passed to the history"
+
+
+def test_every_cadence_has_a_stale_limit() -> None:
+    """The stale limits are a copy of the cadence list, so a cadence the server gains cannot lack one."""
+
+    source = _module()
+    match = re.search(r"export const STALE_AFTER_DAYS = \{(.*?)\};", source, re.S)
+    assert match, "STALE_AFTER_DAYS is not declared in report_schedules.js"
+    limits = {name: int(days) for name, days in re.findall(r"(\w+):\s*(\d+)", match.group(1))}
+    assert set(limits) == set(CADENCES)
+    assert all(days > 0 for days in limits.values())
 
 
 # ----------------------------------------------------------- the behaviour checks
@@ -272,6 +311,46 @@ check("a failure with no reason on either side is the same",
 check("a failure after a run that had filed is a new failure",
   m.compareRetry(okRun("2026-12-23T00:30:00Z"), badRun("2026-12-24T00:30:00Z")).outcome, "different");
 
+const NOW = "2026-12-27T00:00:00Z";
+const daysAgo = (n) => new Date(Date.parse(NOW) - n * 86400000).toISOString();
+
+check("no runs has no age sentence", m.newestRunAge([], NOW, "daily").sentence, "");
+check("no runs has no age", m.newestRunAge([], NOW, "daily").ageDays, null);
+check("the newest run is the last one recorded",
+  m.newestRunAge([okRun(daysAgo(30)), okRun(daysAgo(4))], NOW, "daily").ageDays, 4);
+check("a run fired today is today",
+  m.newestRunAge([okRun(daysAgo(0))], NOW, "daily").sentence.includes("today"), true);
+check("a daily job run yesterday is not stale",
+  m.newestRunAge([okRun(daysAgo(1))], NOW, "daily").stale, false);
+check("a daily job silent for exactly 2 days is not stale",
+  m.newestRunAge([okRun(daysAgo(2))], NOW, "daily").stale, false);
+check("a daily job silent for 3 days is stale",
+  m.newestRunAge([okRun(daysAgo(3))], NOW, "daily").stale, true);
+check("a weekly job silent for 5 days is not stale",
+  m.newestRunAge([okRun(daysAgo(5))], NOW, "weekly").stale, false);
+check("a weekly job silent for 20 days is stale",
+  m.newestRunAge([okRun(daysAgo(20))], NOW, "weekly").stale, true);
+check("a monthly job silent for 40 days is not stale",
+  m.newestRunAge([okRun(daysAgo(40))], NOW, "monthly").stale, false);
+check("a monthly job silent for 100 days is stale",
+  m.newestRunAge([okRun(daysAgo(100))], NOW, "monthly").stale, true);
+check("a schedule silent for a year says the days",
+  m.newestRunAge([okRun(daysAgo(365))], NOW, "monthly").sentence.includes("365 days ago"), true);
+check("the stale sentence names the limit it used",
+  m.newestRunAge([okRun(daysAgo(100))], NOW, "monthly").sentence.includes("62"), true);
+check("the stale sentence names the cadence it was read for",
+  m.newestRunAge([okRun(daysAgo(100))], NOW, "monthly").sentence.includes("monthly"), true);
+check("the stale sentence says the schedule is not filing",
+  m.newestRunAge([okRun(daysAgo(100))], NOW, "monthly").sentence.includes("not filing"), true);
+check("an unknown cadence is never called stale",
+  m.newestRunAge([okRun(daysAgo(100))], NOW, "").stale, false);
+check("an unknown cadence still says the age",
+  m.newestRunAge([okRun(daysAgo(100))], NOW, "").sentence.includes("100 days ago"), true);
+check("a run with no date cannot be aged",
+  m.newestRunAge([{ status: "success" }], NOW, "daily").ageDays, null);
+check("a run with no date says so",
+  m.newestRunAge([{ status: "success" }], NOW, "daily").sentence.includes("no readable date"), true);
+
 const bad = out.filter((r) => !r.ok);
 console.log(JSON.stringify({ total: out.length, failed: bad }));
 """
@@ -290,4 +369,4 @@ def test_the_draft_rules_hold_when_run(tmp_path: Path) -> None:
     assert result.returncode == 0, result.stderr
     report = json.loads(result.stdout)
     assert report["failed"] == [], report["failed"]
-    assert report["total"] == 33
+    assert report["total"] == 52
