@@ -306,6 +306,35 @@ export function newestRunAge(runs, now = Date.now(), cadence = "") {
   return { newest, ageDays, stale, sentence: `Newest recorded run: ${when} — ${ago}.` };
 }
 
+/**
+ * How old the LIST row's last run is, in the few words a table cell can carry.
+ *
+ * The table row shows the server's `last_run` — one run, the last of the history —
+ * and it read `Filed 2025-01-01 00:30 · 2.0 kB` with no age on it, so a daily
+ * schedule that stopped filing last year read exactly like one that filed this
+ * morning. `newestRunAge()` answers that question for the History panel, in a
+ * sentence about "the runs below"; this is the same limit (`STALE_AFTER_DAYS`,
+ * the cadence's own) and the same age in a phrase the row can hold.
+ * Returns `{ ageDays, stale, sentence }`; the sentence is "" when there is no run.
+ * Pure, so it runs under node in backend/tests/test_client_report_schedules_screen.py.
+ */
+export function listRowAge(run, now = Date.now(), cadence = "") {
+  if (!run) return { ageDays: null, stale: false, sentence: "" };
+  const firedMs = Date.parse(String(run?.fired_at ?? ""));
+  const nowMs = now instanceof Date ? now.getTime() : typeof now === "number" ? now : Date.parse(String(now));
+  if (!Number.isFinite(firedMs) || !Number.isFinite(nowMs)) {
+    return { ageDays: null, stale: false, sentence: "last run date unreadable" };
+  }
+  const ageDays = Math.max(0, Math.floor((nowMs - firedMs) / 86400000));
+  const ago = ageDays === 0 ? "today" : ageDays === 1 ? "1 day ago" : `${ageDays} days ago`;
+  const limit = Number(STALE_AFTER_DAYS[cadence] ?? 0);
+  const stale = limit > 0 && ageDays > limit;
+  if (stale) {
+    return { ageDays, stale, sentence: `${ago} — stale for a ${cadence} schedule (limit ${limit} days)` };
+  }
+  return { ageDays, stale, sentence: ago };
+}
+
 function optionList(values, labels, selected) {
   return values
     .map((value) => {
@@ -403,11 +432,18 @@ export async function openReportSchedulesPanel(host) {
       const artifact = last && last.status === "success" && last.artifact ? last.artifact : "";
       const row = document.createElement("tr");
       row.dataset.job = String(job.id);
-      for (const value of [job.name, label(job.envelope_type), job.cadence, when(job.next_run_at), describeRun(last)]) {
+      for (const value of [job.name, label(job.envelope_type), job.cadence, when(job.next_run_at)]) {
         const cell = document.createElement("td");
         cell.textContent = String(value ?? "");
         row.appendChild(cell);
       }
+      // The last run carries its age: a schedule that stopped filing must read as
+      // stale on the list, not only after someone opens its history.
+      const age = listRowAge(last, new Date(), job.cadence);
+      const lastCell = document.createElement("td");
+      lastCell.textContent = describeRun(last) + (age.sentence ? " · " + age.sentence : "");
+      if (age.stale) lastCell.className = "rs-last-stale";
+      row.appendChild(lastCell);
       const actions = document.createElement("td");
       actions.className = "button-row";
       actions.appendChild(actionButton("Run now", "rs-run", job.id));

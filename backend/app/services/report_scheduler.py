@@ -26,7 +26,7 @@ from datetime import UTC, datetime, timedelta
 from pathlib import Path
 from typing import Any
 
-from sqlalchemy import select
+from sqlalchemy import or_, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.config.settings import get_settings
@@ -146,21 +146,42 @@ class ReportSchedulerService:
 
     # ------------------------------------------------------------------ runs
 
-    async def _run_rows(self, db: AsyncSession) -> dict[int, list[dict[str, Any]]]:
-        """Every persisted run list, keyed by job id — one query for the whole list."""
+    async def _jobs_and_runs(
+        self, db: AsyncSession
+    ) -> tuple[list[SystemSetting], dict[int, list[dict[str, Any]]]]:
+        """Every schedule row AND every run row in ONE query — the list needs both.
+
+        ``list_jobs()`` used to read the job rows with one SELECT and then the run
+        rows with a second, so listing schedules cost two round trips to learn what
+        one table already holds.  Both keys live in ``SystemSetting``, so one SELECT
+        over the two prefixes returns the lot; the prefix is what tells them apart,
+        and a key under neither prefix cannot be returned by this query at all.
+        """
         rows = (
             await db.execute(
-                select(SystemSetting).where(SystemSetting.setting_key.like(f"{RUNS_KEY_PREFIX}%"))
+                select(SystemSetting)
+                .where(
+                    or_(
+                        SystemSetting.setting_key.like(f"{SETTING_KEY_PREFIX}%"),
+                        SystemSetting.setting_key.like(f"{RUNS_KEY_PREFIX}%"),
+                    )
+                )
+                .order_by(SystemSetting.setting_key)
             )
         ).scalars().all()
-        out: dict[int, list[dict[str, Any]]] = {}
+        job_rows: list[SystemSetting] = []
+        runs: dict[int, list[dict[str, Any]]] = {}
         for row in rows:
-            try:
-                job_id = int(row.setting_key[len(RUNS_KEY_PREFIX):])
-            except ValueError:
-                continue
-            out[job_id] = parse_runs(row.setting_value)
-        return out
+            key = row.setting_key
+            if key.startswith(RUNS_KEY_PREFIX):
+                try:
+                    job_id = int(key[len(RUNS_KEY_PREFIX):])
+                except ValueError:
+                    continue
+                runs[job_id] = parse_runs(row.setting_value)
+            elif key.startswith(SETTING_KEY_PREFIX):
+                job_rows.append(row)
+        return job_rows, runs
 
     async def _load_runs(self, db: AsyncSession, job_id: int) -> list[dict[str, Any]]:
         row = (
@@ -199,14 +220,7 @@ class ReportSchedulerService:
     # ------------------------------------------------------------------ CRUD
 
     async def list_jobs(self, db: AsyncSession) -> list[dict[str, Any]]:
-        rows = (
-            await db.execute(
-                select(SystemSetting)
-                .where(SystemSetting.setting_key.like(f"{SETTING_KEY_PREFIX}%"))
-                .order_by(SystemSetting.setting_key)
-            )
-        ).scalars().all()
-        runs = await self._run_rows(db)
+        rows, runs = await self._jobs_and_runs(db)
         jobs = []
         for row in rows:
             try:

@@ -222,6 +222,26 @@ def test_the_history_says_how_old_the_newest_run_is() -> None:
     assert "showHistory(jobId, jobName, cadence)" in jobs.group(1), "the row's cadence is not passed to the history"
 
 
+def test_the_list_row_says_how_old_its_last_run_is() -> None:
+    """The age line was only in the History panel; the table row carried no age at all.
+
+    A schedule that stopped filing last year read `Filed 2025-01-01 00:30 · 2.0 kB`
+    exactly like one that filed this morning. The row now carries the same age the
+    panel computes, in the phrase ``listRowAge()`` returns, and a stale row is marked.
+    """
+
+    source = _module()
+    assert "export function listRowAge(" in source, "listRowAge is not exported"
+    builder = re.search(r"const renderJobs = \(jobs\) => \{(.*?)\n  \};", source, re.S)
+    assert builder, "renderJobs is not declared in report_schedules.js"
+    body = builder.group(1)
+    assert "listRowAge(last, new Date(), job.cadence)" in body, "the list row never asks how old its last run is"
+    assert "describeRun(last) + (age.sentence" in body, "the age is computed and never put on the row"
+    assert "lastCell.textContent" in body, "the last-run cell is not built"
+    assert "row.appendChild(lastCell)" in body, "the last-run cell is built and never put in the row"
+    assert 'if (age.stale) lastCell.className = "rs-last-stale"' in body, "a stale row is not marked"
+
+
 def test_every_cadence_has_a_stale_limit() -> None:
     """The stale limits are a copy of the cadence list, so a cadence the server gains cannot lack one."""
 
@@ -351,6 +371,24 @@ check("a run with no date cannot be aged",
 check("a run with no date says so",
   m.newestRunAge([{ status: "success" }], NOW, "daily").sentence.includes("no readable date"), true);
 
+check("no last run has no age sentence", m.listRowAge(null, NOW, "daily").sentence, "");
+check("a last run fired today is today", m.listRowAge(okRun(daysAgo(0)), NOW, "daily").sentence, "today");
+check("a last run of one day says one day", m.listRowAge(okRun(daysAgo(1)), NOW, "daily").sentence, "1 day ago");
+check("a last run of four days says four days",
+  m.listRowAge(okRun(daysAgo(4)), NOW, "daily").sentence.includes("4 days ago"), true);
+check("a daily row silent for exactly 2 days is not stale", m.listRowAge(okRun(daysAgo(2)), NOW, "daily").stale, false);
+check("a daily row silent for 3 days is stale", m.listRowAge(okRun(daysAgo(3)), NOW, "daily").stale, true);
+check("a weekly row silent for 20 days is stale", m.listRowAge(okRun(daysAgo(20)), NOW, "weekly").stale, true);
+check("a monthly row silent for 40 days is not stale", m.listRowAge(okRun(daysAgo(40)), NOW, "monthly").stale, false);
+check("the stale row names its cadence", m.listRowAge(okRun(daysAgo(100)), NOW, "monthly").sentence.includes("monthly"), true);
+check("the stale row names its limit", m.listRowAge(okRun(daysAgo(100)), NOW, "monthly").sentence.includes("62"), true);
+check("an unknown cadence is never called stale", m.listRowAge(okRun(daysAgo(100)), NOW, "").stale, false);
+check("an unknown cadence still says the age",
+  m.listRowAge(okRun(daysAgo(100)), NOW, "").sentence.includes("100 days ago"), true);
+check("a run with no date cannot be aged", m.listRowAge({ status: "success" }, NOW, "daily").ageDays, null);
+check("a run with no date says so", m.listRowAge({ status: "success" }, NOW, "daily").sentence.includes("unreadable"), true);
+check("a failed last run is aged the same way", m.listRowAge(badRun(daysAgo(3)), NOW, "daily").stale, true);
+
 const bad = out.filter((r) => !r.ok);
 console.log(JSON.stringify({ total: out.length, failed: bad }));
 """
@@ -369,4 +407,4 @@ def test_the_draft_rules_hold_when_run(tmp_path: Path) -> None:
     assert result.returncode == 0, result.stderr
     report = json.loads(result.stdout)
     assert report["failed"] == [], report["failed"]
-    assert report["total"] == 52
+    assert report["total"] == 67

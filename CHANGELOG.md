@@ -1,5 +1,21 @@
 # Changelog
 
+## Unreleased — 2026-12-28 (the schedule list row says how old its last run is)
+
+### Added
+- **The schedule list row now carries the age of its last run, and says when that is stale.** The age line lived only in the History panel, so the table row read `Filed 2025-01-01 00:30 · 2.0 kB` with no age on it — a daily schedule that stopped filing last year read exactly like one that filed this morning. The last-run cell now ends with the age: `Filed 2025-01-01 00:30 · 2.0 kB · 359 days ago`, and when the age is past the cadence's own limit it says so and names the limit — `359 days ago — stale for a daily schedule (limit 2 days)` — with the cell marked `rs-last-stale`. The same `STALE_AFTER_DAYS` limits the History panel uses (daily 2, weekly 14, monthly 62); an unknown cadence still says the age and is never called stale.
+- **`listRowAge(run, now, cadence)` — pure, so it runs under node.** Returns `{ ageDays, stale, sentence }`. One run, not a history: the row holds the server's `last_run` slice. No run returns an empty sentence (the cell is `Never run` already); a run with no readable `fired_at` says the date is unreadable rather than guessing.
+
+### Changed
+- **`list_jobs()` reads the job rows and the run rows in ONE SELECT.** It read the job rows with one query and then every run row with a second — two round trips to learn what one table already holds, since both keys live in `SystemSetting` and their prefixes tell them apart. The single query filters on the two prefixes (`report_schedule:%` OR `report_runs:%`) and splits them on the prefix. The answer is unchanged: each job still carries the last run of its own history, jobs come back in key order, a job with no history reads `last_run` = None, an orphan or unreadable history key is ignored, a corrupt history row reads as no history.
+
+### Tests
+- `backend/tests/test_client_report_schedules_screen.py` — 13 -> 14 cases. New: the list row calls `listRowAge(last, new Date(), job.cadence)`, puts its sentence on the last-run cell, appends the cell, and marks a stale row. The node harness gains 15 `listRowAge` cases (52 -> 67): no run, today, one day, four days, the daily boundary (exactly 2 days is not stale, 3 is), weekly 20 stale, monthly 40 not, the stale sentence naming its cadence and its limit, an unknown cadence never stale but still aged, a run with no date, and a failed last run aged the same way.
+- `backend/tests/test_batch135_schedule_list_one_query.py` — 8 cases, with a SQLAlchemy `before_cursor_execute` counter: `list_jobs()` runs exactly 1 statement with two jobs and their histories and exactly 1 with no job at all; each job still carries the last run of its own history and the jobs are in key order; a job with no history reads None; an orphan history row, a non-integer history key, a corrupt history row and a setting under neither prefix are all ignored.
+- Eleven mutations, each red on its own case: the `or_` dropped (one prefix only), `[-1:]` -> `[:1]`, the `int()` guard removed, `parse_runs` -> `json.loads`, the runs branch emptied, the stale boundary made `>=`, the stale branch disabled, the row's age dropped, the stale class removed, the cadence not passed to `listRowAge`, and the age sentence emptied.
+- Suite **1626 -> 1635 passed**, 3 skipped, 0 failed on this clone. Ruff ratchet holds at **1179**. `scripts/check_frontend_escaping.py --strict` clean, `scripts/check_source_text.py` clean.
+
+
 ## Unreleased — 2026-12-27 (the run history says how old its newest run is)
 
 ### Added
