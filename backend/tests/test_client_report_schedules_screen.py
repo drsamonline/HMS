@@ -242,6 +242,26 @@ def test_the_list_row_says_how_old_its_last_run_is() -> None:
     assert 'if (age.stale) lastCell.className = "rs-last-stale"' in body, "a stale row is not marked"
 
 
+def test_the_list_row_carries_the_failure_streak_the_server_sent() -> None:
+    """The verdict lived only in the History panel, behind a click.
+
+    The table row showed the last run alone, so a job that had failed fifty times in
+    a row read exactly like one that failed once. The server counts the streak from
+    the runs ``list_jobs()`` already reads and sends it as ``failure_streak``; the row
+    now renders it and marks a standing failure.
+    """
+
+    source = _module()
+    assert "export function listRowStreak(" in source, "listRowStreak is not exported"
+    builder = re.search(r"const renderJobs = \(jobs\) => \{(.*?)\n  \};", source, re.S)
+    assert builder, "renderJobs is not declared in report_schedules.js"
+    body = builder.group(1)
+    assert "listRowStreak(job.failure_streak)" in body, "the list row never reads the streak the server sent"
+    assert "streak.sentence" in body, "the streak is computed and never put on the row"
+    assert 'lastCell.classList.add("rs-last-failing")' in body, "a standing failure is not marked"
+    assert "innerHTML" not in body, "the row must keep building cells with textContent"
+
+
 def test_every_cadence_has_a_stale_limit() -> None:
     """The stale limits are a copy of the cadence list, so a cadence the server gains cannot lack one."""
 
@@ -389,6 +409,15 @@ check("a run with no date cannot be aged", m.listRowAge({ status: "success" }, N
 check("a run with no date says so", m.listRowAge({ status: "success" }, NOW, "daily").sentence.includes("unreadable"), true);
 check("a failed last run is aged the same way", m.listRowAge(badRun(daysAgo(3)), NOW, "daily").stale, true);
 
+check("a row whose last run filed carries no streak sentence", m.listRowStreak(0).sentence, "");
+check("a missing streak is no streak", m.listRowStreak(undefined).sentence, "");
+check("a streak of one says the last run failed", m.listRowStreak(1).sentence, "last run failed");
+check("a streak of two says two in a row", m.listRowStreak(2).sentence, "failed 2 runs in a row");
+check("a streak of fifty names the count", m.listRowStreak(50).sentence.includes("50"), true);
+check("a streak of fifty is still a streak", m.listRowStreak(50).streak, 50);
+check("a negative streak is no streak", m.listRowStreak(-3).streak, 0);
+check("a streak that is not a number is no streak", m.listRowStreak("many").streak, 0);
+
 const bad = out.filter((r) => !r.ok);
 console.log(JSON.stringify({ total: out.length, failed: bad }));
 """
@@ -407,4 +436,4 @@ def test_the_draft_rules_hold_when_run(tmp_path: Path) -> None:
     assert result.returncode == 0, result.stderr
     report = json.loads(result.stdout)
     assert report["failed"] == [], report["failed"]
-    assert report["total"] == 67
+    assert report["total"] == 75

@@ -135,6 +135,25 @@ def parse_runs(raw: Any) -> list[dict[str, Any]]:
     return [run for run in data if isinstance(run, dict)]
 
 
+def failure_streak(runs: list[dict[str, Any]]) -> int:
+    """How many of the most recent recorded runs failed, in a row.
+
+    ``list_jobs()`` reads every job's whole history in one query and then kept only
+    the last run, so the table row could not tell a job that failed once from one
+    that has failed fifty times in a row — that verdict lived only in the History
+    panel, behind a click.  The history is stored oldest-first, so the streak is
+    counted from the tail (the same end ``last_run`` reads), and a run whose status
+    is anything other than ``success`` counts as a failure — the rule the screen's
+    ``summariseRuns()`` uses.  Pure, so it is tested on its own.
+    """
+    streak = 0
+    for run in reversed(runs):
+        if run.get("status") == "success":
+            break
+        streak += 1
+    return streak
+
+
 def scheduled_reports_dir() -> Path:
     root = Path(get_settings().ROOT_DIR) / "data" / "scheduled_reports"
     root.mkdir(parents=True, exist_ok=True)
@@ -227,7 +246,9 @@ class ReportSchedulerService:
                 job = json.loads(row.setting_value)
             except (TypeError, ValueError):
                 continue
-            job["last_run"] = runs.get(job.get("id"), [])[-1:] or None
+            job_runs = runs.get(job.get("id"), [])
+            job["last_run"] = job_runs[-1:] or None
+            job["failure_streak"] = failure_streak(job_runs)
             jobs.append(job)
         return jobs
 

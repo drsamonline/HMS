@@ -1,5 +1,23 @@
 # Changelog
 
+## Unreleased — 2026-12-29 (the schedule list row carries the failure streak)
+
+### Added
+- **The schedule list row now says when a job has been failing in a row.** The verdict lived only in the History panel, behind a click: the table row showed the last run alone, so a job that had failed fifty times in a row read exactly like one that failed once. Each listed job now carries `failure_streak` — the number of consecutive non-success runs at the tail of its persisted history, counted from the runs `list_jobs()` already reads — and the last-run cell ends with it: `Failed 2026-12-28 00:30 · no rows · failed 3 runs in a row` (`last run failed` for a streak of one). A standing failure (streak ≥ 2) is marked `rs-last-failing`. A job whose last run filed, or that has never run, reads exactly as before.
+- **`failure_streak(runs)`** in `report_scheduler.py` — pure: counts from the tail (the same end `last_run` reads), a `success` ends the streak, and a run whose status is anything other than `success` counts as a failure — the rule the screen's `summariseRuns()` uses.
+- **`listRowStreak(streak)`** in `report_schedules.js` — pure and run under node. Returns `{ streak, sentence }`; `0`, a missing value, a negative or a non-numeric streak returns `{ streak: 0, sentence: "" }`.
+
+### Fixed
+- **A monthly schedule made the schedule list and create responses fail validation (a 500 on the screen's own default).** `create_job` writes `anchor_day` on every monthly job (B133) and `list_jobs()` returns the stored job dict, but `ReportScheduleRead` forbids extra fields and did not declare `anchor_day` — so `GET`/`POST /maintenance/report-schedules` failed response validation for every monthly schedule, which is the NCH return's own cadence. `ReportScheduleRead` now declares `anchor_day: int | None = None`.
+- **A date-dependent test in `test_batch133_monthly_calendar_step.py`** asserted that every fire keeps the anchor day flat. The anchor is the day the job was CREATED, so on the 29th–31st a February step is clamped to the last day of the month (the rule `_add_one_calendar_month()` has always had) and the test failed on three days a month. It now asserts `min(anchor, days in that month)`.
+
+### Tests
+- `backend/tests/test_batch136_schedule_list_failure_streak.py` — 13 cases: `failure_streak()` on an empty list, a filed run, the tail only, a standing failure, a run with no status, a failure at the head; `list_jobs()` carries the streak for a good job (0) and a bad job fired three times (3); the list is still ONE statement with streaks; a job with no history reads 0; a corrupt history row reads 0; the schema exposes the field and defaults it to 0; a listed job validates as `ReportScheduleRead`.
+- `backend/tests/test_client_report_schedules_screen.py` — 14 -> 15 cases, node harness 67 -> 75: the row reads `listRowStreak(job.failure_streak)`, puts its sentence on the last-run cell, marks a standing failure, and keeps building cells with `textContent`.
+- Eight mutations, each red on its own case: the streak counted from the head, `failure_streak` not set on the listed job, the count not incremented, `anchor_day` dropped from the schema, a streak of one silenced, the row's streak sentence dropped, the failing class removed, and the row passing 0 instead of the server's value.
+- Suite **1635 -> 1649 passed**, 3 skipped, 0 failed on this clone. Ruff ratchet holds at **1179**. `scripts/check_frontend_escaping.py` clean, `scripts/check_source_text.py` clean.
+
+
 ## Unreleased — 2026-12-28 (the schedule list row says how old its last run is)
 
 ### Added

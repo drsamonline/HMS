@@ -335,6 +335,24 @@ export function listRowAge(run, now = Date.now(), cadence = "") {
   return { ageDays, stale, sentence: ago };
 }
 
+/**
+ * What the LIST row's failure streak says, in the few words a table cell can carry.
+ *
+ * The verdict lived only in the History panel, behind a click: the table row showed
+ * the last run alone, so a job that had failed fifty times in a row read exactly like
+ * one that failed once. The server counts the streak from the runs `list_jobs()`
+ * already reads and sends it on each job as `failure_streak`; this turns that number
+ * into a phrase. Returns `{ streak, sentence }`; the sentence is "" when the last run
+ * filed (or nothing is recorded), so a healthy row is unchanged. Pure, so it runs
+ * under node in backend/tests/test_client_report_schedules_screen.py.
+ */
+export function listRowStreak(streak) {
+  const n = Number(streak || 0);
+  if (!Number.isFinite(n) || n <= 0) return { streak: 0, sentence: "" };
+  if (n === 1) return { streak: 1, sentence: "last run failed" };
+  return { streak: n, sentence: `failed ${n} runs in a row` };
+}
+
 function optionList(values, labels, selected) {
   return values
     .map((value) => {
@@ -440,9 +458,12 @@ export async function openReportSchedulesPanel(host) {
       // The last run carries its age: a schedule that stopped filing must read as
       // stale on the list, not only after someone opens its history.
       const age = listRowAge(last, new Date(), job.cadence);
+      const streak = listRowStreak(job.failure_streak);
       const lastCell = document.createElement("td");
       lastCell.textContent = describeRun(last) + (age.sentence ? " · " + age.sentence : "");
+      if (streak.sentence) lastCell.textContent += " · " + streak.sentence;
       if (age.stale) lastCell.className = "rs-last-stale";
+      if (streak.streak >= 2) lastCell.classList.add("rs-last-failing");
       row.appendChild(lastCell);
       const actions = document.createElement("td");
       actions.className = "button-row";

@@ -30,6 +30,7 @@ in memory and absent from the row would still drift in production.
 from __future__ import annotations
 
 import asyncio
+import calendar
 from datetime import UTC, datetime, timedelta
 
 
@@ -166,8 +167,15 @@ def test_twelve_real_fires_keep_the_return_on_the_first(tmp_path, monkeypatch) -
 
     job, stored = _scenario(walk)()
     assert job["cadence"] == "monthly"
-    # The first fire is on the day the job was created; every fire after it keeps that day.
-    assert [d for _, _, d, _ in stored] == [job["anchor_day"]] * 12
+    # The first fire is on the day the job was created; every fire after it keeps that
+    # day, clamped to the month's own length.  The anchor is the day the job was
+    # CREATED (today), so a job created on the 29th–31st lands on the last day of a
+    # short month — the rule `_add_one_calendar_month()` has always had, and this
+    # assertion used to say "the anchor day" flat, which only holds for anchors 1–28.
+    anchor = job["anchor_day"]
+    assert [d for _, _, d, _ in stored] == [
+        min(anchor, calendar.monthrange(year, month)[1]) for year, month, _, _ in stored
+    ]
     assert [m for _, m, _, _ in stored] == [2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 1]
     assert all(anchor == job["anchor_day"] for _, _, _, anchor in stored)
 

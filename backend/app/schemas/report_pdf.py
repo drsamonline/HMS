@@ -40,6 +40,11 @@ class ReportScheduleRead(BaseSchema):
     created_at: str
     next_run_at: str
     last_run: list[dict[str, Any]] | None = None
+    failure_streak: int = 0
+    # The day-of-month a monthly job is anchored to (B133 writes it on every monthly
+    # job).  The model forbids extra fields, so without this a monthly schedule made
+    # every list/create response fail validation — a 500 on the screen's own default.
+    anchor_day: int | None = None
 
 
 class ReportScheduleRunRead(BaseSchema):
