@@ -353,6 +353,27 @@ export function listRowStreak(streak) {
   return { streak: n, sentence: `failed ${n} runs in a row` };
 }
 
+/**
+ * What the open History panel should do after a row action.
+ *
+ * The row already re-reads the list after Run now and after Pause/Resume, so the row
+ * matches the run that just happened — but the History panel is drawn from the runs
+ * read when it was opened, and nothing re-read it. A job that had just filed still
+ * showed the failure above it, and a schedule that was deleted left its panel behind,
+ * Retry buttons and all. `afterRowAction(action, shownJobId, jobId)` says what the
+ * panel does next: "refresh-history" when a run lands on the job the panel is
+ * showing, "close-history" when that job is deleted, "none" otherwise — no panel open
+ * (""), a different job, or an action that does not touch the history. Pure, so it
+ * runs under node in backend/tests/test_client_report_schedules_screen.py.
+ */
+export function afterRowAction(action, shownJobId, jobId) {
+  if (shownJobId === "" || shownJobId === null || shownJobId === undefined) return "none";
+  if (String(shownJobId) !== String(jobId)) return "none";
+  if (action === "run") return "refresh-history";
+  if (action === "delete") return "close-history";
+  return "none";
+}
+
 function optionList(values, labels, selected) {
   return values
     .map((value) => {
@@ -518,9 +539,11 @@ export async function openReportSchedulesPanel(host) {
   const historyHost = $("#rs-history");
   let historyRuns = [];
   let historyCadence = "";
+  let historyJob = "";
 
   const showHistory = async (jobId, jobName, cadence = "") => {
     historyCadence = cadence;
+    historyJob = String(jobId);
     try {
       const runs = await api.getReportScheduleRuns(jobId);
       historyRuns = Array.isArray(runs) ? runs : [];
@@ -600,6 +623,15 @@ export async function openReportSchedulesPanel(host) {
     }
   };
 
+  /* Close the History panel and forget the runs it was holding — a deleted
+   * schedule must not leave a panel behind whose Retry buttons fire nothing. */
+  const closeHistory = () => {
+    historyHost.hidden = true;
+    historyHost.replaceChildren();
+    historyRuns = [];
+    historyJob = "";
+  };
+
   /* Retry a failed run. It fires the same job through the same route Run now
    * uses, then says what changed against the run it replaces — a failure that
    * recurs with the same reason is a standing fault, not a new one. */
@@ -636,6 +668,9 @@ export async function openReportSchedulesPanel(host) {
       } else if (button.classList.contains("rs-run")) {
         const run = await api.fireReportSchedule(jobId);
         setStatus(describeRun(run), run.status === "success" ? "success" : "error");
+        if (afterRowAction("run", historyJob, jobId) === "refresh-history") {
+          await showHistory(jobId, jobName, historyCadence);
+        }
       } else if (button.classList.contains("rs-toggle")) {
         const enabled = button.dataset.enabled !== "1";
         await api.updateReportSchedule(jobId, { enabled });
@@ -658,6 +693,7 @@ export async function openReportSchedulesPanel(host) {
         if (!confirmed) return;
         await api.deleteReportSchedule(jobId);
         setStatus("Schedule deleted.", "success");
+        if (afterRowAction("delete", historyJob, jobId) === "close-history") closeHistory();
       } else {
         return;
       }

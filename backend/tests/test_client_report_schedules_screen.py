@@ -262,6 +262,34 @@ def test_the_list_row_carries_the_failure_streak_the_server_sent() -> None:
     assert "innerHTML" not in body, "the row must keep building cells with textContent"
 
 
+def test_the_history_panel_follows_the_row_action_that_changed_it() -> None:
+    """The row refreshes after Run now and Pause/Resume — the History panel did not.
+
+    ``await refresh()`` after the row action has been there since the screen first
+    shipped (e8b186e), so the table row already matches the run that just happened.
+    What did not follow is the History panel: it is drawn from the runs read when it
+    was opened, so a job that had just filed still showed the failure above it, and a
+    deleted schedule left its panel on screen with Retry buttons that fire nothing.
+    The panel now remembers the job it is showing and follows the action through
+    ``afterRowAction()``.
+    """
+
+    source = _module()
+    assert "export function afterRowAction(" in source, "afterRowAction is not exported"
+    history = re.search(r"const showHistory = async \(jobId, jobName(?:, cadence = \"\")?\) => \{(.*?)\n  \};", source, re.S)
+    assert history, "showHistory is not declared in report_schedules.js"
+    assert "historyJob = String(jobId)" in history.group(1), "the panel does not remember the job it is showing"
+    assert "const closeHistory = () => {" in source, "there is no way to close the history panel"
+    jobs = re.search(r'\$\("#rs-jobs"\)\.addEventListener\("click", async \(event\) => \{(.*?)\n  \}\);', source, re.S)
+    assert jobs, "no click handler is bound to the schedule table"
+    body = jobs.group(1)
+    assert 'afterRowAction("run", historyJob, jobId) === "refresh-history"' in body, "Run now never re-reads the history it opened"
+    assert "await showHistory(jobId, jobName, historyCadence)" in body, "the history is asked for and never shown again"
+    assert 'afterRowAction("delete", historyJob, jobId) === "close-history"' in body, "Delete leaves the panel of the deleted schedule behind"
+    assert "closeHistory()" in body, "the close is decided and never done"
+    assert "await refresh();" in body, "the row must still re-read the list after the action"
+
+
 def test_every_cadence_has_a_stale_limit() -> None:
     """The stale limits are a copy of the cadence list, so a cadence the server gains cannot lack one."""
 
@@ -418,6 +446,25 @@ check("a streak of fifty is still a streak", m.listRowStreak(50).streak, 50);
 check("a negative streak is no streak", m.listRowStreak(-3).streak, 0);
 check("a streak that is not a number is no streak", m.listRowStreak("many").streak, 0);
 
+check("a run on the job the panel is showing refreshes its history",
+  m.afterRowAction("run", "7", "7"), "refresh-history");
+check("a run on another job leaves the panel alone",
+  m.afterRowAction("run", "7", "8"), "none");
+check("a numeric job id matches its string",
+  m.afterRowAction("run", 7, "7"), "refresh-history");
+check("no open panel does nothing",
+  m.afterRowAction("run", "", "7"), "none");
+check("a missing shown job does nothing",
+  m.afterRowAction("run", undefined, "7"), "none");
+check("deleting the job the panel is showing closes its history",
+  m.afterRowAction("delete", "7", "7"), "close-history");
+check("deleting another job leaves the panel alone",
+  m.afterRowAction("delete", "7", "8"), "none");
+check("pause does not touch the history",
+  m.afterRowAction("pause", "7", "7"), "none");
+check("an unknown action does nothing",
+  m.afterRowAction("", "7", "7"), "none");
+
 const bad = out.filter((r) => !r.ok);
 console.log(JSON.stringify({ total: out.length, failed: bad }));
 """
@@ -436,4 +483,4 @@ def test_the_draft_rules_hold_when_run(tmp_path: Path) -> None:
     assert result.returncode == 0, result.stderr
     report = json.loads(result.stdout)
     assert report["failed"] == [], report["failed"]
-    assert report["total"] == 75
+    assert report["total"] == 84

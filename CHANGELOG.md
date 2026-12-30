@@ -1,5 +1,17 @@
 # Changelog
 
+## Unreleased — 2026-12-30 (the History panel follows the action that changed it)
+
+### Fixed
+- **Run now and Delete left the open History panel showing the state from before the click.** The table row already re-reads the list after Run now and after Pause/Resume (`await refresh()` has been in the row handler since the screen first shipped), so the row matches the run that just happened — but the History panel is drawn from the runs read when it was opened and nothing re-read it. A job that had just filed still showed the failure above it, and a deleted schedule left its panel on screen with Retry buttons that could only fail. The panel now remembers the job it is showing (`historyJob`), Run now re-reads that history when the run lands on the shown job, and Delete closes the panel and forgets its runs when the deleted job is the one on screen.
+- **`afterRowAction(action, shownJobId, jobId)`** in `report_schedules.js` — pure and run under node. Returns `"refresh-history"` when a run lands on the job the panel is showing, `"close-history"` when that job is deleted, and `"none"` otherwise — no panel open (`""`), a different job, or an action that does not touch the history (Pause/Resume, an unknown action). A numeric id matches its string form.
+
+### Tests
+- `backend/tests/test_client_report_schedules_screen.py` — 15 -> 16 cases, node harness 75 -> 84: the panel records the job it shows, the row handler asks `afterRowAction("run", …)` and re-reads the history, asks `afterRowAction("delete", …)` and closes the panel, and still re-reads the list after the action; nine `afterRowAction` cases (shown job vs another job, numeric id, no open panel, missing shown id, delete vs run vs pause vs unknown action).
+- Six mutations, each red on its own case: the panel not remembering its job, the Run now re-read dropped, the Delete close dropped, `afterRowAction` ignoring which job is shown, Pause treated as a run, and Delete not closing.
+- Suite **1649 -> 1650 passed**, 3 skipped, 0 failed on this clone. Ruff ratchet holds at **1179**. `scripts/check_frontend_escaping.py` clean, `scripts/check_source_text.py` clean.
+
+
 ## Unreleased — 2026-12-29 (the schedule list row carries the failure streak)
 
 ### Added
