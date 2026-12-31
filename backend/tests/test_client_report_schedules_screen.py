@@ -290,6 +290,33 @@ def test_the_history_panel_follows_the_row_action_that_changed_it() -> None:
     assert "await refresh();" in body, "the row must still re-read the list after the action"
 
 
+def test_run_now_and_pause_hold_their_button_while_the_request_is_in_flight() -> None:
+    """A double-click on Run now fired the job twice and filed the same report twice.
+
+    Only the Retry button disabled itself for its request. The row's Run now and
+    Pause/Resume did not, so the second click of a double-click sent a second request —
+    the job filed again, or the toggle went straight back. ``rowRequestLock()`` says
+    which row buttons own a request that must be held; the handler disables the button
+    for that request and gives it back in a ``finally``, as Retry already did.
+    """
+
+    source = _module()
+    assert "export function rowRequestLock(" in source, "rowRequestLock is not exported"
+    jobs = re.search(r'\$\("#rs-jobs"\)\.addEventListener\("click", async \(event\) => \{(.*?)\n  \}\);', source, re.S)
+    assert jobs, "no click handler is bound to the schedule table"
+    body = jobs.group(1)
+    assert "rowRequestLock(button.className)" in body, "the row handler never asks which buttons own a request"
+    assert "if (holdsRequest) button.disabled = true;" in body, "the button is not disabled for its request"
+    assert re.search(r"finally \{\s*if \(holdsRequest\) button\.disabled = false;\s*\}", body), (
+        "the button is not given back in a finally"
+    )
+    assert body.index("button.disabled = true") < body.index("api.fireReportSchedule"), (
+        "the button is disabled after the request has already been sent"
+    )
+    assert body.index("api.fireReportSchedule") < body.index("finally {"), "the finally does not wrap the request"
+    assert body.index("api.updateReportSchedule") < body.index("finally {"), "the toggle is outside the finally"
+
+
 def test_every_cadence_has_a_stale_limit() -> None:
     """The stale limits are a copy of the cadence list, so a cadence the server gains cannot lack one."""
 
@@ -465,6 +492,15 @@ check("pause does not touch the history",
 check("an unknown action does nothing",
   m.afterRowAction("", "7", "7"), "none");
 
+check("Run now holds its button for the request", m.rowRequestLock("rs-run"), true);
+check("Pause/Resume holds its button for the request", m.rowRequestLock("rs-toggle"), true);
+check("a secondary Pause/Resume still holds its button", m.rowRequestLock("rs-toggle secondary"), true);
+check("History is not a request-holder", m.rowRequestLock("rs-history secondary"), false);
+check("Download is not a request-holder", m.rowRequestLock("rs-download secondary"), false);
+check("Delete is not a request-holder", m.rowRequestLock("rs-delete secondary"), false);
+check("Retry is not a row button", m.rowRequestLock("rs-retry secondary"), false);
+check("no class holds nothing", m.rowRequestLock(""), false);
+
 const bad = out.filter((r) => !r.ok);
 console.log(JSON.stringify({ total: out.length, failed: bad }));
 """
@@ -483,4 +519,4 @@ def test_the_draft_rules_hold_when_run(tmp_path: Path) -> None:
     assert result.returncode == 0, result.stderr
     report = json.loads(result.stdout)
     assert report["failed"] == [], report["failed"]
-    assert report["total"] == 84
+    assert report["total"] == 92

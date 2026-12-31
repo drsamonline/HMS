@@ -1,5 +1,17 @@
 # Changelog
 
+## Unreleased — 2026-12-31 (Run now and Pause/Resume hold their button while the request is in flight)
+
+### Fixed
+- **A double-click on Run now fired the job twice and filed the same report twice.** The row's Run now and Pause/Resume buttons never disabled themselves for the request they send — only the Retry button in the History panel did — so a second click while the first request was in flight sent a second `POST /run` (or a second toggle, putting the schedule straight back). The row handler now holds the button from the click until the request settles and gives it back in a `finally`, as Retry already did. History, Download and Delete are not held.
+- **`rowRequestLock(className)`** in `report_schedules.js` — pure and run under node. Returns `true` for the row buttons that own a request (`rs-run`, `rs-toggle`, with or without their `secondary` class) and `false` for everything else (`rs-history`, `rs-download`, `rs-delete`, `rs-retry`, an empty class).
+
+### Tests
+- `backend/tests/test_client_report_schedules_screen.py` — 16 -> 17 cases, node harness 84 -> 92: the row handler asks `rowRequestLock(button.className)`, disables the button before the request is sent, and gives it back in a `finally` that wraps both `fireReportSchedule` and `updateReportSchedule`; eight `rowRequestLock` cases (Run now, Pause/Resume, a secondary Pause/Resume, History, Download, Delete, Retry, no class).
+- Four mutations, each red on its own case: the disable dropped, the restore dropped, `rowRequestLock` never locking, and `rowRequestLock` locking everything.
+- Suite **1650 -> 1651 passed**, 3 skipped, 0 failed on this clone. Ruff ratchet holds at **1179**. `scripts/check_frontend_escaping.py` clean, `scripts/check_source_text.py` clean.
+
+
 ## Unreleased — 2026-12-30 (the History panel follows the action that changed it)
 
 ### Fixed

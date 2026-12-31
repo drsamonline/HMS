@@ -374,6 +374,21 @@ export function afterRowAction(action, shownJobId, jobId) {
   return "none";
 }
 
+/* One request at a time per row.
+ *
+ * Run now fires the job and Pause/Resume writes the schedule; neither disabled its
+ * button while that request was in flight — only Retry did — so a double-click on
+ * Run now fired the job twice and filed the same report twice, and a second click
+ * on Pause sent the opposite toggle. `rowRequestLock(className)` says which row
+ * buttons own a request that must be held from the click until it settles: Run now
+ * and Pause/Resume do; History, Download and Delete are not request-holders here.
+ * Pure, so it runs under node in backend/tests/test_client_report_schedules_screen.py.
+ */
+export function rowRequestLock(className) {
+  const names = String(className ?? "").split(/\s+/);
+  return names.includes("rs-run") || names.includes("rs-toggle");
+}
+
 function optionList(values, labels, selected) {
   return values
     .map((value) => {
@@ -660,6 +675,11 @@ export async function openReportSchedulesPanel(host) {
     if (!button) return;
     const jobId = button.dataset.job;
     const jobName = button.closest("tr")?.querySelector("td")?.textContent || "this report";
+    // A button that fires a request is held for as long as that request is in
+    // flight, as the Retry button already was: a second click on a disabled
+    // button dispatches nothing, so Run now cannot file the same report twice.
+    const holdsRequest = rowRequestLock(button.className);
+    if (holdsRequest) button.disabled = true;
     try {
       if (button.classList.contains("rs-history")) {
         const cadence = button.closest("tr")?.querySelectorAll("td")?.[2]?.textContent || "";
@@ -700,6 +720,8 @@ export async function openReportSchedulesPanel(host) {
       await refresh();
     } catch (error) {
       setStatus(error?.message || "The action failed.", "error");
+    } finally {
+      if (holdsRequest) button.disabled = false;
     }
   });
 
