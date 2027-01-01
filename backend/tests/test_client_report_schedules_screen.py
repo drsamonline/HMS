@@ -295,17 +295,17 @@ def test_run_now_and_pause_hold_their_button_while_the_request_is_in_flight() ->
 
     Only the Retry button disabled itself for its request. The row's Run now and
     Pause/Resume did not, so the second click of a double-click sent a second request —
-    the job filed again, or the toggle went straight back. ``rowRequestLock()`` says
-    which row buttons own a request that must be held; the handler disables the button
+    the job filed again, or the toggle went straight back. ``requestLock()`` says
+    which buttons own a request that must be held; the handler disables the button
     for that request and gives it back in a ``finally``, as Retry already did.
     """
 
     source = _module()
-    assert "export function rowRequestLock(" in source, "rowRequestLock is not exported"
+    assert "export function requestLock(" in source, "requestLock is not exported"
     jobs = re.search(r'\$\("#rs-jobs"\)\.addEventListener\("click", async \(event\) => \{(.*?)\n  \}\);', source, re.S)
     assert jobs, "no click handler is bound to the schedule table"
     body = jobs.group(1)
-    assert "rowRequestLock(button.className)" in body, "the row handler never asks which buttons own a request"
+    assert "requestLock(button.className)" in body, "the row handler never asks which buttons own a request"
     assert "if (holdsRequest) button.disabled = true;" in body, "the button is not disabled for its request"
     assert re.search(r"finally \{\s*if \(holdsRequest\) button\.disabled = false;\s*\}", body), (
         "the button is not given back in a finally"
@@ -315,6 +315,49 @@ def test_run_now_and_pause_hold_their_button_while_the_request_is_in_flight() ->
     )
     assert body.index("api.fireReportSchedule") < body.index("finally {"), "the finally does not wrap the request"
     assert body.index("api.updateReportSchedule") < body.index("finally {"), "the toggle is outside the finally"
+
+
+def test_create_delete_and_download_hold_their_button_for_the_request() -> None:
+    """Holding Run now left the other three request buttons free to be double-clicked.
+
+    Create files a schedule, Delete asks and then deletes, Download reads the filed
+    PDF. A double-click on Create filed the same schedule twice, one on Delete opened
+    two confirm dialogs, and one on Download fetched the same PDF twice. ``requestLock()``
+    now names all five buttons that own a request — ``REQUEST_LOCK_CLASSES`` is the one
+    list — and the submit handler holds the Create button exactly as the row handler
+    holds its own: disabled for the request, given back in a ``finally``.
+    """
+
+    source = _module()
+    match = re.search(r"export const REQUEST_LOCK_CLASSES = \[(.*?)\];", source, re.S)
+    assert match, "the classes that hold a request are not declared in one place"
+    holders = re.findall(r'"([^"]+)"', match.group(1))
+    assert set(holders) == {"rs-run", "rs-toggle", "rs-delete", "rs-download", "rs-create"}, holders
+
+    assert 'class="primary rs-create"' in source, "the submit button does not carry the class requestLock reads"
+    assert 'const createButton = $("#rs-create");' in source, "the submit button is not named once for its handler"
+
+    form = re.search(
+        r'\$\("#rs-create-form"\)\.addEventListener\("submit", async \(event\) => \{(.*?)\n  \}\);', source, re.S
+    )
+    assert form, "no submit handler is bound to the create form"
+    body = form.group(1)
+    assert "if (createButton.disabled) return;" in body, (
+        "a submit while the button is held is not refused — Enter in a field still submits"
+    )
+    assert "requestLock(createButton.className)" in body, (
+        "the submit handler never asks whether the button owns a request"
+    )
+    assert "if (holdsRequest) createButton.disabled = true;" in body, (
+        "the create button is not disabled for its request"
+    )
+    assert re.search(r"finally \{\s*if \(holdsRequest\) createButton\.disabled = false;\s*\}", body), (
+        "the create button is not given back in a finally"
+    )
+    assert body.index("createButton.disabled = true") < body.index("api.createReportSchedule"), (
+        "the button is disabled after the schedule has already been sent"
+    )
+    assert body.index("api.createReportSchedule") < body.index("finally {"), "the finally does not wrap the request"
 
 
 def test_every_cadence_has_a_stale_limit() -> None:
@@ -492,14 +535,17 @@ check("pause does not touch the history",
 check("an unknown action does nothing",
   m.afterRowAction("", "7", "7"), "none");
 
-check("Run now holds its button for the request", m.rowRequestLock("rs-run"), true);
-check("Pause/Resume holds its button for the request", m.rowRequestLock("rs-toggle"), true);
-check("a secondary Pause/Resume still holds its button", m.rowRequestLock("rs-toggle secondary"), true);
-check("History is not a request-holder", m.rowRequestLock("rs-history secondary"), false);
-check("Download is not a request-holder", m.rowRequestLock("rs-download secondary"), false);
-check("Delete is not a request-holder", m.rowRequestLock("rs-delete secondary"), false);
-check("Retry is not a row button", m.rowRequestLock("rs-retry secondary"), false);
-check("no class holds nothing", m.rowRequestLock(""), false);
+check("Run now holds its button for the request", m.requestLock("rs-run"), true);
+check("Pause/Resume holds its button for the request", m.requestLock("rs-toggle"), true);
+check("a secondary Pause/Resume still holds its button", m.requestLock("rs-toggle secondary"), true);
+check("Download holds its button for the request", m.requestLock("rs-download secondary"), true);
+check("a secondary Delete still holds its button", m.requestLock("rs-delete secondary"), true);
+check("Create holds its submit button for the request", m.requestLock("primary rs-create"), true);
+check("a button that owns no request is not held", m.requestLock("primary"), false);
+check("History is not a request-holder", m.requestLock("rs-history secondary"), false);
+check("Retry is not a row button", m.requestLock("rs-retry secondary"), false);
+check("no class holds nothing", m.requestLock(""), false);
+check("a missing class holds nothing", m.requestLock(undefined), false);
 
 const bad = out.filter((r) => !r.ok);
 console.log(JSON.stringify({ total: out.length, failed: bad }));
@@ -519,4 +565,4 @@ def test_the_draft_rules_hold_when_run(tmp_path: Path) -> None:
     assert result.returncode == 0, result.stderr
     report = json.loads(result.stdout)
     assert report["failed"] == [], report["failed"]
-    assert report["total"] == 92
+    assert report["total"] == 95

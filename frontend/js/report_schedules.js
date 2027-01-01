@@ -374,19 +374,23 @@ export function afterRowAction(action, shownJobId, jobId) {
   return "none";
 }
 
-/* One request at a time per row.
+/* One request at a time per button.
  *
- * Run now fires the job and Pause/Resume writes the schedule; neither disabled its
- * button while that request was in flight — only Retry did — so a double-click on
- * Run now fired the job twice and filed the same report twice, and a second click
- * on Pause sent the opposite toggle. `rowRequestLock(className)` says which row
- * buttons own a request that must be held from the click until it settles: Run now
- * and Pause/Resume do; History, Download and Delete are not request-holders here.
+ * Run now fires the job, Pause/Resume writes the schedule, Delete asks and then
+ * deletes, Download reads the filed PDF, and Create files a new schedule. None of
+ * them disabled its button while that request was in flight — only the history's
+ * Retry did — so a double-click on Run now filed the same report twice, a second
+ * click on Pause sent the opposite toggle, Delete opened two confirm dialogs and
+ * Create filed the same schedule twice. `requestLock(className)` names the buttons
+ * that own a request and must be held from the click until it settles; History is
+ * not one of them — it opens a panel and writes nothing.
  * Pure, so it runs under node in backend/tests/test_client_report_schedules_screen.py.
  */
-export function rowRequestLock(className) {
+export const REQUEST_LOCK_CLASSES = ["rs-run", "rs-toggle", "rs-delete", "rs-download", "rs-create"];
+
+export function requestLock(className) {
   const names = String(className ?? "").split(/\s+/);
-  return names.includes("rs-run") || names.includes("rs-toggle");
+  return REQUEST_LOCK_CLASSES.some((name) => names.includes(name));
 }
 
 function optionList(values, labels, selected) {
@@ -431,7 +435,7 @@ export async function openReportSchedulesPanel(host) {
         <label>Period end, exclusive (NCH return only)<input id="rs-end" type="date"></label>
         <label class="check-item"><input id="rs-enabled" type="checkbox" checked><span>Enabled</span></label>
       </div>
-      <div class="button-row"><button id="rs-create" type="submit" class="primary">Create schedule</button></div>
+      <div class="button-row"><button id="rs-create" type="submit" class="primary rs-create">Create schedule</button></div>
     </form>
     <h4>Existing schedules</h4>
     <table class="data-table" id="rs-table">
@@ -524,8 +528,14 @@ export async function openReportSchedulesPanel(host) {
     }
   };
 
+  /* The Create button is held for its request the same way a row button is: a
+   * second click on a disabled button dispatches nothing, so a double-click files
+   * one schedule and not two. It is given back in a finally, so a refused create
+   * leaves the form usable. */
+  const createButton = $("#rs-create");
   $("#rs-create-form").addEventListener("submit", async (event) => {
     event.preventDefault();
+    if (createButton.disabled) return;
     const draft = scheduleDraft({
       name: $("#rs-name").value,
       envelope_type: $("#rs-type").value,
@@ -538,6 +548,8 @@ export async function openReportSchedulesPanel(host) {
       setStatus(draft.error, "error");
       return;
     }
+    const holdsRequest = requestLock(createButton.className);
+    if (holdsRequest) createButton.disabled = true;
     try {
       const job = await api.createReportSchedule(draft.body);
       $("#rs-name").value = "";
@@ -545,6 +557,8 @@ export async function openReportSchedulesPanel(host) {
       await refresh();
     } catch (error) {
       setStatus(error?.message || "The schedule could not be created.", "error");
+    } finally {
+      if (holdsRequest) createButton.disabled = false;
     }
   });
 
@@ -678,7 +692,7 @@ export async function openReportSchedulesPanel(host) {
     // A button that fires a request is held for as long as that request is in
     // flight, as the Retry button already was: a second click on a disabled
     // button dispatches nothing, so Run now cannot file the same report twice.
-    const holdsRequest = rowRequestLock(button.className);
+    const holdsRequest = requestLock(button.className);
     if (holdsRequest) button.disabled = true;
     try {
       if (button.classList.contains("rs-history")) {

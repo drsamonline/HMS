@@ -1,5 +1,18 @@
 # Changelog
 
+## Unreleased — 2027-01-01 (Create, Delete and Download hold their button for the request)
+
+### Fixed
+- **A double-click on Create filed the same schedule twice.** The Create schedule submit button never disabled itself for the request it sends, so a second click while the first `POST` was in flight filed a second schedule. The submit handler now holds the button from the submit until the request settles and gives it back in a `finally` — and refuses a submit that arrives while the button is held, because Enter in a field submits the form even when its button is disabled.
+- **Delete opened two confirm dialogs and Download fetched the same PDF twice.** Neither button was held for its request either. Both are now held the same way Run now and Pause/Resume are, so one click asks once and downloads once.
+- **`requestLock(className)`** in `report_schedules.js` — replaces `rowRequestLock`, pure and run under node. `REQUEST_LOCK_CLASSES` is the one list: `rs-run`, `rs-toggle`, `rs-delete`, `rs-download`, `rs-create`. History is not a holder — it opens a panel and writes nothing.
+
+### Tests
+- `backend/tests/test_client_report_schedules_screen.py` — 17 -> 18 cases, node harness 92 -> 95: the submit handler asks `requestLock(createButton.className)`, disables the button before `createReportSchedule`, refuses a submit while it is held, and gives it back in a `finally`; `REQUEST_LOCK_CLASSES` is compared as a set; eleven `requestLock` cases (Run now, Pause/Resume, a secondary Pause/Resume, Download, Delete, Create, a class that owns no request, History, Retry, no class, a missing class).
+- Five mutations, each red on its own case: the create disable dropped, the create `finally` dropped, `rs-delete` removed from the list, `rs-download` removed from the list, the held-submit guard dropped.
+- Suite **1651 -> 1652 passed**, 3 skipped, 0 failed on this clone. Ruff ratchet holds at **1179**. `scripts/check_frontend_escaping.py` clean, `scripts/check_source_text.py` clean.
+
+
 ## Unreleased — 2026-12-31 (Run now and Pause/Resume hold their button while the request is in flight)
 
 ### Fixed
