@@ -354,6 +354,24 @@ export function listRowStreak(streak) {
 }
 
 /**
+ * What the LIST row's Next run cell says.
+ *
+ * A paused schedule keeps the ``next_run_at`` it had when ``enabled`` went false —
+ * the scheduler only fires enabled jobs — so the row went on naming a date for a job
+ * that will not run: a paused monthly return read as if it would still file. When the
+ * job is paused the cell says so; otherwise it is the date the server computed, cut
+ * to the minute exactly as the row always showed it. Pure, so it runs under node in
+ * backend/tests/test_client_report_schedules_screen.py.
+ */
+export const PAUSED_NEXT_RUN = "Paused";
+
+export function nextRunCell(job) {
+  if (!job) return "";
+  if (job.enabled === false) return PAUSED_NEXT_RUN;
+  return String(job.next_run_at ?? "").replace("T", " ").slice(0, 16);
+}
+
+/**
  * What the open History panel should do after a row action.
  *
  * The row already re-reads the list after Run now and after Pause/Resume, so the row
@@ -490,7 +508,7 @@ export async function openReportSchedulesPanel(host) {
       const artifact = last && last.status === "success" && last.artifact ? last.artifact : "";
       const row = document.createElement("tr");
       row.dataset.job = String(job.id);
-      for (const value of [job.name, label(job.envelope_type), job.cadence, when(job.next_run_at)]) {
+      for (const value of [job.name, label(job.envelope_type), job.cadence, nextRunCell(job)]) {
         const cell = document.createElement("td");
         cell.textContent = String(value ?? "");
         row.appendChild(cell);

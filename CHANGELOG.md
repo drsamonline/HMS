@@ -1,5 +1,17 @@
 # Changelog
 
+## Unreleased — 2027-01-02 (a paused schedule's row says Paused, not a Next run date)
+
+### Fixed
+- **A paused schedule still showed a Next run date.** `next_run_at` is kept when `enabled` goes false — the scheduler only fires enabled jobs — so a paused monthly return read exactly like one that would file: the Next run cell named a date the job would never run on. The row now asks the job itself: `nextRunCell(job)` returns `Paused` when `enabled` is false, and the server's date cut to the minute otherwise.
+- **`nextRunCell(job)`** in `report_schedules.js` — pure and run under node. A job with no `enabled` field is not called paused (the row is unchanged for a server that omits it); no job at all says nothing.
+
+### Tests
+- `backend/tests/test_client_report_schedules_screen.py` — 18 -> 19 cases, node harness 95 -> 102: a paused job with a date says Paused, a paused job with no date says Paused, an enabled job shows `2026-12-01 00:30`, the date is cut to 16 characters, an enabled job with no date says nothing, a job without `enabled` shows its date, and a missing job says nothing; the wiring case reads `renderJobs()` and fails if the row goes back to `when(job.next_run_at)`.
+- Two mutations, each red on its own case: the row put back to `when(job.next_run_at)` (wiring case red), `PAUSED_NEXT_RUN` changed to `"paused"` (the two Paused cases red).
+- Suite **1652 -> 1653 passed**, 3 skipped, 0 failed on this clone. Ruff ratchet holds at **1179**. `scripts/check_frontend_escaping.py` clean, `scripts/check_source_text.py` clean.
+
+
 ## Unreleased — 2027-01-01 (Create, Delete and Download hold their button for the request)
 
 ### Fixed

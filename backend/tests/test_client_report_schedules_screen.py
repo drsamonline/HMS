@@ -547,9 +547,40 @@ check("Retry is not a row button", m.requestLock("rs-retry secondary"), false);
 check("no class holds nothing", m.requestLock(""), false);
 check("a missing class holds nothing", m.requestLock(undefined), false);
 
+check("a paused schedule says Paused instead of its next run date",
+  m.nextRunCell({ enabled: false, next_run_at: "2026-12-01T00:30:00Z" }), "Paused");
+check("a paused schedule says Paused even with no date on it",
+  m.nextRunCell({ enabled: false }), "Paused");
+check("an enabled schedule shows the date the server computed",
+  m.nextRunCell({ enabled: true, next_run_at: "2026-12-01T00:30:00Z" }), "2026-12-01 00:30");
+check("the date is cut to the minute",
+  m.nextRunCell({ enabled: true, next_run_at: "2026-12-01T00:30:59Z" }).length, 16);
+check("an enabled schedule with no date says nothing", m.nextRunCell({ enabled: true }), "");
+check("a schedule with no enabled field is not called paused",
+  m.nextRunCell({ next_run_at: "2026-12-01T00:30:00Z" }), "2026-12-01 00:30");
+check("no job says nothing", m.nextRunCell(null), "");
+
 const bad = out.filter((r) => !r.ok);
 console.log(JSON.stringify({ total: out.length, failed: bad }));
 """
+
+
+def test_a_paused_schedule_row_says_paused_instead_of_a_next_run_date() -> None:
+    """A paused schedule keeps ``next_run_at``, so the Next run cell must read ``enabled``.
+
+    ``enabled`` goes false and the server leaves ``next_run_at`` where it was — the
+    scheduler only fires enabled jobs — so the row went on naming a date for a job
+    that will not run. The row asks ``nextRunCell(job)``, which says Paused when the
+    job is paused and otherwise prints the server's date cut to the minute.
+    """
+
+    source = _module()
+    builder = re.search(r"const renderJobs = \(jobs\) => \{(.*?)\n  \};", source, re.S)
+    assert builder, "renderJobs is not declared in report_schedules.js"
+    body = builder.group(1)
+    assert "nextRunCell(job)" in body
+    assert "when(job.next_run_at)" not in body
+    assert "export function nextRunCell(" in source
 
 
 def test_the_draft_rules_hold_when_run(tmp_path: Path) -> None:
@@ -565,4 +596,4 @@ def test_the_draft_rules_hold_when_run(tmp_path: Path) -> None:
     assert result.returncode == 0, result.stderr
     report = json.loads(result.stdout)
     assert report["failed"] == [], report["failed"]
-    assert report["total"] == 95
+    assert report["total"] == 102
